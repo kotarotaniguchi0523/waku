@@ -184,28 +184,35 @@ const transformExportedClientThings = (mod: ProgramNode) => {
       }
     }
   }
-  // Pass 3: collect dependencies
-  let dependenciesSize: number;
-  do {
-    dependenciesSize = allowServerDependencies.size;
+  // Pass 3: collect dependencies. Set iteration also visits names added below.
+  if (allowServerDependencies.size) {
+    const declarations = new Map<string, AstNode[]>();
+    const addDeclaration = (name: string, node: AstNode) => {
+      const existing = declarations.get(name);
+      if (existing) {
+        existing.push(node);
+      } else {
+        declarations.set(name, [node]);
+      }
+    };
     for (const item of mod.body) {
       if (item.type === 'VariableDeclaration') {
-        for (const d of item.declarations) {
-          if (
-            d.id.type === 'Identifier' &&
-            allowServerDependencies.has(d.id.name)
-          ) {
-            findDependencies(d);
+        for (const declaration of item.declarations) {
+          if (declaration.id.type === 'Identifier') {
+            addDeclaration(declaration.id.name, declaration);
           }
         }
       } else {
-        const declId = getDeclarationId(item);
-        if (declId && allowServerDependencies.has(declId.name)) {
-          findDependencies(item);
+        const name = getDeclarationId(item);
+        if (name) {
+          addDeclaration(name.name, item);
         }
       }
     }
-  } while (dependenciesSize < allowServerDependencies.size);
+    for (const name of allowServerDependencies) {
+      declarations.get(name)?.forEach(findDependencies);
+    }
+  }
   allowServerDependencies.delete(allowServer);
   return { allowServerDependencies, allowServerItems, exportNames };
 };
