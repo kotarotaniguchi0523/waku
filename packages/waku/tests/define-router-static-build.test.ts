@@ -79,7 +79,7 @@ describe('define-router handleBuild', () => {
       return new Response('<!doctype html>');
     };
 
-    await handleBuild({
+    const buildUtils = {
       renderRsc,
       renderHtml,
       rscPathToFileName: (rscPath: string) => `dist/${rscPath}.txt`,
@@ -87,19 +87,20 @@ describe('define-router handleBuild', () => {
       generateFile: vi.fn().mockResolvedValue(undefined),
       generateDefaultHtml: vi.fn().mockResolvedValue(undefined),
       unstable_registerPrunableFile: vi.fn(),
-    });
+    };
+    await handleBuild(buildUtils);
 
-    const script = scripts.find((content) => content.includes('bar-module'));
-    if (!script) {
-      throw new Error('router prefetch script was not rendered');
-    }
+    expect(scripts).toHaveLength(2);
+    const [script] = scripts;
+    expect(scripts[1]).toBe(script);
+
     const sandbox: {
       __WAKU_ROUTER_PREFETCH__?: (
         path: string,
         callback: (id: string) => void,
       ) => void;
     } = {};
-    runInNewContext(script, sandbox);
+    runInNewContext(script!, sandbox);
 
     const preloadedIds: string[] = [];
     sandbox.__WAKU_ROUTER_PREFETCH__?.('/bar', (id) => {
@@ -107,6 +108,14 @@ describe('define-router handleBuild', () => {
     });
 
     expect(preloadedIds).toEqual(['shared-module', 'bar-module']);
+
+    moduleIdsByRoute.set('/bar', ['new-module']);
+    scripts.length = 0;
+    await handleBuild(buildUtils);
+    expect(scripts).toHaveLength(2);
+    expect(scripts[0]).toContain('new-module');
+    expect(scripts[0]).not.toContain('bar-module');
+    expect(scripts[1]).toBe(scripts[0]);
   });
 
   it('caches static elements inside routes whose path is non-literal', async () => {

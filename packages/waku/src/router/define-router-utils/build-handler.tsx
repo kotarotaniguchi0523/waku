@@ -82,7 +82,7 @@ export function createBuildHandler({
       StaticRouterDefinition
     > = {};
     const staticElementIds: string[] = [];
-    const htmlTasks: (() => Promise<void>)[] = [];
+    const htmlTasks: ((prefetchCode: string) => Promise<void>)[] = [];
     const { runTask, waitForTasks } = createTaskRunner(500);
 
     const buildTargets = Array.from(
@@ -195,7 +195,7 @@ export function createBuildHandler({
           } else {
             const [payload, htmlPayload] = stream.tee();
             await utils.generateFile(utils.rscPathToFileName(rscPath), payload);
-            htmlTasks.push(() =>
+            htmlTasks.push((prefetchCode) =>
               runHandled(req, async () => {
                 const response = await utils.renderHtml(
                   htmlPayload,
@@ -204,9 +204,7 @@ export function createBuildHandler({
                   />,
                   {
                     rscPath,
-                    unstable_extraScriptContent: getRouterPrefetchCode(
-                      moduleIdsByPrefetchRegExp,
-                    ),
+                    unstable_extraScriptContent: prefetchCode,
                   },
                 );
                 await utils.generateFile(htmlPath, response.body || '');
@@ -256,7 +254,12 @@ export function createBuildHandler({
         });
       });
     }
-    htmlTasks.forEach(runTask);
+    if (htmlTasks.length) {
+      const prefetchCode = getRouterPrefetchCode(moduleIdsByPrefetchRegExp);
+      for (const task of htmlTasks) {
+        runTask(() => task(prefetchCode));
+      }
+    }
     await waitForTasks();
     await utils.saveBuildMetadata(
       ROUTER_METADATA.cachedElements,
