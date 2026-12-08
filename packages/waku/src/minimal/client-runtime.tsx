@@ -59,6 +59,15 @@ const { createFromFetch, encodeReply, createTemporaryReferenceSet } =
   RSDWClient;
 
 const META_GENERATOR = <meta name="generator" content="Waku" />;
+const documentNonce =
+  typeof document !== 'undefined'
+    ? document.querySelector<HTMLMetaElement>(
+        'meta[property="csp-nonce"][data-waku-csp-nonce]',
+      )?.nonce
+    : undefined;
+const CSP_NONCE_META = documentNonce ? (
+  <meta property="csp-nonce" nonce={documentNonce} data-waku-csp-nonce="" />
+) : null;
 
 const BASE_RSC_PATH = `${import.meta.env?.WAKU_CONFIG_BASE_PATH ?? '/'}${
   import.meta.env?.WAKU_CONFIG_RSC_BASE ?? 'RSC'
@@ -460,6 +469,7 @@ export function Root({
     <RootStoreContext value={store}>
       <ElementsContext value={elements}>
         {META_GENERATOR}
+        {CSP_NONCE_META}
         {children}
       </ElementsContext>
     </RootStoreContext>

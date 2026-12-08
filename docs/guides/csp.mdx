@@ -137,6 +137,12 @@ export default adapter({
 
 We set a minimal CSP header here. In practice, CSP should be as minimal or strict as possible. We recommend hono middleware approach as it provides a [good default value](https://hono.dev/docs/middleware/builtin/secure-headers#supported-options).
 
+### Browser-loaded resources
+
+When a nonce is passed to Waku's HTML renderer, the bootstrap makes it available to Vite through `<meta property="csp-nonce">` and Waku uses it for route module preloads. The nonce belongs to the document and stays the same across client navigation. An application that supplies its own Vite nonce meta tag is responsible for keeping its value consistent with the document's CSP.
+
+This does not provide full support for nonce-only `style-src`: stylesheets emitted by Server Components and stylesheets preinitialized during SSR use separate rendering paths.
+
 ### Limitation
 
 In the case of SSG, a nonce is not secure because it must be randomly generated for every response. Since SSG produces static HTML, this is not possible. If your security requirements prioritize a nonce over static HTML benefits, consider disabling HTML pre-rendering, or use [SSR Stream Interception](/guides/stream-intercept) if your host platform provides a similar middleware mechanism (e.g. Netlify's Edge Function).

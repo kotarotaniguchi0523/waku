@@ -57,6 +57,94 @@ test.describe(`ssr-nonce-middleware`, () => {
     expect(cspViolations).toHaveLength(0);
   });
 
+  test(
+    'document nonce is used for lazy resources across navigation',
+    { tag: '@prd' },
+    async ({ page }) => {
+      const cspViolations: string[] = [];
+      page.on('console', (msg) => {
+        if (msg.text().includes('Content Security Policy')) {
+          cspViolations.push(msg.text());
+        }
+      });
+      const url = `http://localhost:${port}/`;
+      const response = await page.goto(url);
+      const cspHeader = response?.headers()['content-security-policy'];
+      const nonce = cspHeader?.match(/'nonce-([^']+)'/)?.[1];
+      expect(nonce).toBeTruthy();
+      await waitForHydration(page);
+      const meta = page.locator('meta[property="csp-nonce"]');
+      const getNonce = () =>
+        meta.evaluate((element) => (element as HTMLMetaElement).nonce);
+
+      const initialModules = await page
+        .locator('link[rel="modulepreload"]')
+        .evaluateAll((links) =>
+          links.map((link) => (link as HTMLLinkElement).href),
+        );
+      await page.getByRole('link', { name: 'Target' }).hover();
+      await expect
+        .poll(async () =>
+          page
+            .locator('link[rel="modulepreload"]')
+            .evaluateAll(
+              (links, initial) =>
+                links
+                  .filter(
+                    (link) => !initial.includes((link as HTMLLinkElement).href),
+                  )
+                  .map((link) => (link as HTMLLinkElement).nonce),
+              initialModules,
+            ),
+        )
+        .toContain(nonce);
+      await page.getByRole('link', { name: 'Target' }).click();
+      await expect(
+        page.getByRole('button', { name: 'Target 0' }),
+      ).toBeVisible();
+      expect(await getNonce()).toBe(nonce);
+      await page.getByRole('link', { name: 'Home' }).click();
+      await expect(
+        page.getByRole('button', { name: 'Load chunk' }),
+      ).toBeEnabled();
+      expect(await getNonce()).toBe(nonce);
+      await page.getByRole('button', { name: 'Load chunk' }).click();
+      await expect(page.getByTestId('lazy-message')).toHaveText('Loaded');
+      await expect(page.getByTestId('lazy-message')).toHaveCSS(
+        'color',
+        'rgb(12, 34, 56)',
+      );
+      expect(
+        await page
+          .locator('link[rel="stylesheet"][href*="lazy-message"]')
+          .evaluate((link) => (link as HTMLLinkElement).nonce),
+      ).toBe(nonce);
+      expect(cspViolations).toHaveLength(0);
+    },
+  );
+
+  test(
+    'dynamic no-SSR document provides a nonce for lazy resources',
+    { tag: '@prd' },
+    async ({ page }) => {
+      const response = await page.goto(`http://localhost:${port}/no-ssr`);
+      const cspHeader = response?.headers()['content-security-policy'];
+      const nonce = cspHeader?.match(/'nonce-([^']+)'/)?.[1];
+      expect(nonce).toBeTruthy();
+      await page.getByRole('button', { name: 'Load chunk' }).click();
+      await expect(page.getByTestId('lazy-message')).toHaveText('Loaded');
+      await expect(page.getByTestId('lazy-message')).toHaveCSS(
+        'color',
+        'rgb(12, 34, 56)',
+      );
+      expect(
+        await page
+          .locator('meta[property="csp-nonce"]')
+          .evaluate((element) => (element as HTMLMetaElement).nonce),
+      ).toBe(nonce);
+    },
+  );
+
   test('dynamic no-SSR responses keep their bootstrap nonce request-local', async ({
     request,
   }) => {

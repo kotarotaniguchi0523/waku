@@ -45,6 +45,12 @@ test.describe(`ssr-nonce`, () => {
       'Hello from SSR with nonce!',
     );
 
+    expect(
+      await page
+        .locator('meta[property="csp-nonce"]')
+        .evaluate((meta) => (meta as HTMLMetaElement).nonce),
+    ).toBe(TEST_NONCE);
+
     // No CSP violations should occur
     expect(cspViolations).toHaveLength(0);
   });

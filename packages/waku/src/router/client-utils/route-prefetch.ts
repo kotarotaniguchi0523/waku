@@ -8,8 +8,11 @@ import type { RouteProps } from '../isomorphic-utils/route-path.js';
 export function preloadRouteModules(path: string) {
   const prefetch = globalThis.__WAKU_ROUTER_PREFETCH__;
   if (typeof prefetch === 'function') {
+    const nonce = document.querySelector<HTMLMetaElement>(
+      'meta[property="csp-nonce"]',
+    )?.nonce;
     prefetch(path, (id) => {
-      preloadModule(id, { as: 'script' });
+      preloadModule(id, { as: 'script', ...(nonce ? { nonce } : {}) });
     });
   }
 }

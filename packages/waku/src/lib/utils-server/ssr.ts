@@ -116,8 +116,25 @@ export function getBootstrapPreamble(options: {
   hydrate: boolean;
   initialRsc: boolean;
   debugId?: string | undefined;
+  nonce?: string | undefined;
 }) {
   return `
+    ${
+      options.nonce
+        ? `
+    {
+      const nonce = document.currentScript?.nonce;
+      if (nonce && !document.querySelector('meta[property="csp-nonce"]')) {
+        const meta = document.createElement('meta');
+        meta.setAttribute('property', 'csp-nonce');
+        meta.nonce = nonce;
+        meta.setAttribute('data-waku-csp-nonce', '');
+        document.head.appendChild(meta);
+      }
+    }
+    `
+        : ''
+    }
     ${getVersionSkewRecoveryCode()}
     ${options.hydrate ? 'globalThis.__WAKU_HYDRATE__ = true;' : ''}
     ${
@@ -145,7 +162,11 @@ export async function createHtmlFallback(
   },
 ) {
   const script =
-    getBootstrapPreamble({ hydrate: false, initialRsc: false }) +
+    getBootstrapPreamble({
+      hydrate: false,
+      initialRsc: false,
+      nonce: options?.nonce,
+    }) +
     createBootstrapScriptContent(entryUrl) +
     (options?.extraScriptContent || '');
   const stream = await renderToReadableStream(

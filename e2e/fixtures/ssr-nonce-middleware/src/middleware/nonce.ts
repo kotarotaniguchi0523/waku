@@ -9,6 +9,7 @@ const nonceMiddleware = (): MiddlewareHandler =>
     secureHeaders({
       contentSecurityPolicy: {
         scriptSrc: ["'self'", NONCE],
+        styleSrc: [NONCE],
       },
     }),
   );

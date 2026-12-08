@@ -93,6 +93,7 @@ export const renderHtmlStream: RenderHtmlStream = async (
           hydrate: true,
           initialRsc: true,
           debugId: options.debugId,
+          nonce: options.nonce,
         }) +
         bootstrapScriptContent +
         (options.extraScriptContent || ''),
@@ -114,6 +115,7 @@ export const renderHtmlStream: RenderHtmlStream = async (
           hydrate: false,
           initialRsc: true,
           debugId: options.debugId,
+          nonce: options.nonce,
         }) +
         bootstrapScriptContent +
         (options.extraScriptContent || ''),
