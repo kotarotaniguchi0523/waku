@@ -10,7 +10,7 @@ export function createProgressLogger(total?: number) {
 
   const update = (message: string) => {
     count++;
-    if (timer) {
+    if (!showProgress || timer) {
       return;
     }
     timer = setTimeout(() => (timer = null), INTERVAL);
@@ -22,6 +22,10 @@ export function createProgressLogger(total?: number) {
   };
 
   const done = () => {
+    if (timer) {
+      clearTimeout(timer);
+      timer = null;
+    }
     if (showProgress) {
       process.stdout.clearLine(0);
       process.stdout.cursorTo(0);
