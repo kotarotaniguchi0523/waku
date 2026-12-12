@@ -32,6 +32,24 @@ describe('element cache', () => {
     expect(await cache.get('slot/x')).toBe('hello');
   });
 
+  it('restores large Unicode payloads without changing their bytes', async () => {
+    const value = '日本語🌏'.repeat(8192);
+    const persisted = new TextEncoder().encode(JSON.stringify(value));
+    let binary = '';
+    for (const byte of persisted) {
+      binary += String.fromCharCode(byte);
+    }
+    const cache = createElementCache();
+    cache.preload('slot/large', btoa(binary));
+    expect(await cache.get('slot/large')).toBe(value);
+  });
+
+  it('rejects invalid base64 when preloading', () => {
+    const cache = createElementCache();
+    expect(() => cache.preload('slot/invalid', '!')).toThrow();
+    expect(cache.has('slot/invalid')).toBe(false);
+  });
+
   it('set serializes and get returns the same value', async () => {
     const cache = createElementCache();
     await cache.set('slot/x', () => 'world');
