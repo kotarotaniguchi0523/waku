@@ -13,6 +13,7 @@ describe('base64-node and base64-web equivalence', () => {
     new Uint8Array(0),
     new TextEncoder().encode('hello world'),
     Uint8Array.from({ length: 256 }, (_, i) => i),
+    Uint8Array.from({ length: 65_540 }, (_, i) => i % 256).subarray(3),
   ];
 
   test('both implementations encode identically', () => {
@@ -27,5 +28,16 @@ describe('base64-node and base64-web equivalence', () => {
       expect(base64ToBytesWeb(base64)).toEqual(bytes);
       expect(base64ToBytesNode(base64)).toEqual(bytes);
     }
+  });
+
+  test.each(['YQ==', 'YQ', ' Y Q = =\n'])(
+    'web decoder accepts %j',
+    (base64) => {
+      expect(base64ToBytesWeb(base64)).toEqual(new Uint8Array([97]));
+    },
+  );
+
+  test.each(['!', 'a', 'YQ==='])('web decoder rejects %j', (base64) => {
+    expect(() => base64ToBytesWeb(base64)).toThrow();
   });
 });
