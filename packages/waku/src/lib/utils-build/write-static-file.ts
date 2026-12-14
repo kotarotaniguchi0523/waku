@@ -1,7 +1,5 @@
-import { createWriteStream } from 'node:fs';
-import { mkdir } from 'node:fs/promises';
+import { mkdir, open } from 'node:fs/promises';
 import path from 'node:path';
-import { Writable } from 'node:stream';
 
 export async function writeStaticFile(
   osPath: string,
@@ -12,9 +10,14 @@ export async function writeStaticFile(
     throw new TypeError('ReadableStream is locked');
   }
   try {
-    await body.pipeTo(Writable.toWeb(createWriteStream(osPath)), {
-      preventCancel: true,
-    });
+    const file = await open(osPath, 'w');
+    try {
+      for await (const chunk of body.values({ preventCancel: true })) {
+        await file.writeFile(chunk);
+      }
+    } finally {
+      await file.close();
+    }
   } catch (error) {
     // Waiting for tee cancellation can block on the other branch.
     void body.cancel(error).catch(() => {});
