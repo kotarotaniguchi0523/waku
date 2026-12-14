@@ -1,9 +1,5 @@
-import fs from 'node:fs';
-import { mkdir } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import path from 'node:path';
-import { Readable } from 'node:stream';
-import { pipeline } from 'node:stream/promises';
 import { pathToFileURL } from 'node:url';
 import { getPluginApi } from '@vitejs/plugin-rsc';
 import pc from 'picocolors';
@@ -11,6 +7,7 @@ import type { Plugin, Rollup } from 'vite';
 import { setAllEnv } from '../env.js';
 import { createProgressLogger } from '../utils-build/progress-logger.js';
 import { pruneBuildOutput } from '../utils-build/prune-build.js';
+import { writeStaticFile } from '../utils-build/write-static-file.js';
 import { joinPath } from '../utils-isomorphic/path.js';
 import type { PreviewServer } from '../vite-rsc/preview.js';
 
@@ -59,11 +56,7 @@ export function staticBuildPlugin({
             throw new Error('Invalid filePath: ' + filePath);
           }
           progress.update(`generating a file ${pc.dim(filePath)}`);
-          await mkdir(joinPath(destFile, '..'), { recursive: true });
-          await pipeline(
-            Readable.fromWeb(body as never),
-            fs.createWriteStream(destFile),
-          );
+          await writeStaticFile(destFile, body);
         };
         const entryPath = path.join(
           viteConfig.environments.rsc!.build.outDir,
