@@ -50,7 +50,6 @@ export function createConfigRegistry(
   };
 
   const getAll = () => getRegistry().configs;
-  const getSlices = () => getRegistry().slices;
 
   const findPathConfig = (routePath: string) =>
     getAll().find(
@@ -65,14 +64,14 @@ export function createConfigRegistry(
     | { sliceConfig: SliceConfig; params?: Record<string, string | string[]> }
     | undefined => {
     const slicePath = '/' + encodePath(sliceId);
-    for (const item of getSlices()) {
-      if (item.id === sliceId) {
-        return { sliceConfig: item };
+    for (const sliceConfig of getRegistry().slices) {
+      if (sliceConfig.id === sliceId) {
+        return { sliceConfig };
       }
-      if (item.pathSpec) {
-        const params = getPathMapping(item.pathSpec, slicePath);
+      if (sliceConfig.pathSpec) {
+        const params = getPathMapping(sliceConfig.pathSpec, slicePath);
         if (params) {
-          return { sliceConfig: item, params };
+          return { sliceConfig, params };
         }
       }
     }
@@ -82,7 +81,6 @@ export function createConfigRegistry(
   return {
     initialize,
     getAll,
-    getSlices,
     has404: () => getRegistry().has404,
     findPathConfig,
     findSliceConfig,
