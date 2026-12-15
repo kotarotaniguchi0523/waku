@@ -13,13 +13,13 @@ import {
 } from '../isomorphic-utils/router-protocol.js';
 import type { RouteData } from '../isomorphic-utils/router-protocol.js';
 import { cacheElementSource, getElementCacheId } from './element-cache.js';
-import type { ElementCache } from './element-cache.js';
+import type { ElementCache, RouterElementSource } from './element-cache.js';
 import { setRscParams, setRscPath } from './request-store.js';
 
 export type RouterDefinition = {
-  elements: Record<string, ElementSource & { cacheKey?: string }> & {
-    root: ElementSource & { cacheKey?: string };
-    route: ElementSource & { cacheKey?: string };
+  elements: Record<string, RouterElementSource> & {
+    root: RouterElementSource;
+    route: RouterElementSource;
   };
   noSsr?: boolean;
 };
@@ -35,7 +35,9 @@ export type Resolve = (
   query: string,
 ) => Promise<RouterDefinition | ((req: Request) => Promise<Response>) | null>;
 
-export type ResolveElement = (id: string) => Promise<ElementSource | null>;
+export type ResolveElement = (
+  id: string,
+) => Promise<RouterElementSource | null>;
 
 export function validateRouteElementIds(
   elements: RouterDefinition['elements'],

@@ -133,12 +133,6 @@ export function requestRedirect(
   }
 }
 
-const throwNotBuilt = (id: string): never => {
-  throw new Error(
-    `defineRouter: ${id} is not in the build output; rebuild required`,
-  );
-};
-
 type RouterOptions = {
   resolve: Resolve;
   getBuildPaths?: () => Promise<Iterable<BuildPath>>;
@@ -211,7 +205,6 @@ export function defineRouter(fns: RouterOptions): Handlers & {
       elements[id] = {
         ...source,
         immutable: true,
-        render: () => throwNotBuilt(id),
       };
     }
     return {
@@ -221,7 +214,7 @@ export function defineRouter(fns: RouterOptions): Handlers & {
   };
   const resolveElement: ResolveElement = async (id) =>
     staticElementIds.has(id)
-      ? { immutable: true, render: () => throwNotBuilt(id) }
+      ? { immutable: true }
       : ((await fns.resolveElement?.(id)) ?? null);
   const { getHas404 } = fns;
   const routeEntries = createRouteEntries(

@@ -15,6 +15,10 @@ const base64ToBytes = (base64: string) =>
 
 type CacheId = string;
 
+export type RouterElementSource = (
+  ElementSource | { immutable: true; render?: never }
+) & { cacheKey?: string };
+
 export function createElementCache(
   onSerialize?: (cacheId: CacheId, data: string) => void,
 ) {
@@ -28,9 +32,14 @@ export function createElementCache(
       cache
         .get(cacheId)
         ?.then((result) => deserializeRsc(result) as Promise<ReactNode>),
-    set: async (cacheId: CacheId, render: ElementSource['render']) => {
+    set: async (cacheId: CacheId, render: RouterElementSource['render']) => {
       if (cache.has(cacheId)) {
         return;
+      }
+      if (!render) {
+        throw new Error(
+          `defineRouter: ${cacheId} is not in the build output; rebuild required`,
+        );
       }
       const entry = (async () => serializeRsc(await render()))().catch(
         (error) => {
@@ -50,7 +59,7 @@ export function createElementCache(
 export type ElementCache = ReturnType<typeof createElementCache>;
 
 export function cacheElementSource(
-  source: ElementSource,
+  source: RouterElementSource,
   cacheId: CacheId,
   cache: ElementCache,
   populate = true,
@@ -60,7 +69,7 @@ export function cacheElementSource(
         ...source,
         render: async () => {
           if (!cache.has(cacheId)) {
-            if (!populate) {
+            if (!populate && source.render) {
               return source.render();
             }
             await cache.set(cacheId, source.render);
@@ -74,10 +83,7 @@ export function cacheElementSource(
 const getSlotCacheId = (slotId: string): CacheId => `slot/${slotId}`;
 export const getSlotCacheIdForTest = getSlotCacheId;
 
-export function getElementCacheId(
-  slotId: string,
-  source: ElementSource & { cacheKey?: string },
-) {
+export function getElementCacheId(slotId: string, source: RouterElementSource) {
   return source.cacheKey === undefined
     ? getSlotCacheId(slotId)
     : `key/${source.cacheKey}`;

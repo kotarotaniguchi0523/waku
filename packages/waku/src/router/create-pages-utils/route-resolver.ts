@@ -72,9 +72,6 @@ export function createRouteResolver(registry: ConfigRegistry) {
         getSliceSlotId(id),
       )) ?? {
         immutable: true,
-        render: () => {
-          throw new Error('Slice not found: ' + id);
-        },
       };
     }
     return { elements, ...(config.noSsr && { noSsr: true }) };
