@@ -1,4 +1,5 @@
 import type { PropsWithChildren, ReactElement, ReactNode } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
 import { expectType } from 'ts-expect';
 import type { TypeEqual } from 'ts-expect';
 import { assert, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -1625,7 +1626,11 @@ describe('createPages pages and layouts', () => {
 
   it('static slug slice expands staticPaths into concrete entries', async () => {
     const TestPage = () => null;
-    const TestSlice = (_props: { params: { id: string } }) => null;
+    const received: { params: { id: string } }[] = [];
+    const TestSlice = (props: { params: { id: string } }) => {
+      received.push(props);
+      return null;
+    };
     createPages(async ({ createSlice, createPage }) => [
       createPage({
         render: 'dynamic',
@@ -1659,12 +1664,9 @@ describe('createPages pages and layouts', () => {
     );
     // Concrete entries are literal — no pathSpec.
     sliceConfigs.forEach((c: any) => expect(c).not.toHaveProperty('pathSpec'));
-    // Renderer binds the slug param: invoking the wrapper passes the
-    // mapped slug value through to the user's component as a prop.
     const fooConfig = sliceConfigs.find((c: any) => c.id === 'dynamic/foo');
-    const wrapper = await (fooConfig as any).renderer();
-    const inner = (wrapper as any).type((wrapper as any).props);
-    expect(inner.props.params).toEqual({ id: 'foo' });
+    renderToStaticMarkup(await (fooConfig as any).renderer());
+    expect(received[0]?.params).toEqual({ id: 'foo' });
   });
 
   it('static slug slice fails when staticPaths is missing', async () => {

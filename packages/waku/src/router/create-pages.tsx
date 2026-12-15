@@ -624,6 +624,7 @@ export function createPages<
   type SliceEntry<Props = any> = {
     component: FunctionComponent<{ children?: ReactNode } & Props>;
     isStatic: boolean;
+    staticParams?: RouteParamValues;
     sourceFile?: string | undefined;
     getEtag?: GetEtag<Props> | undefined;
   };
@@ -914,14 +915,10 @@ export function createPages<
           if (sliceEntryById.has(concreteId)) {
             throw new Error(`Duplicated slice id: ${concreteId}`);
           }
-          const WrappedComponent = (props: Record<string, unknown>) =>
-            createElement(slice.component as never, {
-              ...props,
-              params: mapping,
-            });
           sliceEntryById.set(concreteId, {
-            component: WrappedComponent,
+            component: slice.component,
             isStatic: true,
+            staticParams: mapping,
             sourceFile,
           });
         },
@@ -1316,7 +1313,10 @@ export function createPages<
       const buildSliceConfigs = () =>
         Array.from(
           sliceEntryById,
-          ([id, { isStatic, sourceFile, getEtag }]) => {
+          ([
+            id,
+            { component, isStatic, staticParams, sourceFile, getEtag },
+          ]) => {
             const slicePathSpec = parsePathWithSlug(id);
             const hasSlug = slicePathSpec.some((s) => s.type !== 'literal');
             return {
@@ -1324,17 +1324,12 @@ export function createPages<
               id,
               ...(hasSlug ? { pathSpec: slicePathSpec } : {}),
               isStatic,
-              renderer: async (params?: Record<string, string | string[]>) => {
-                const slice = sliceEntryById.get(id);
-                if (!slice) {
-                  throw new Error('Slice not found: ' + id);
-                }
-                return createElement(
-                  slice.component,
-                  { params: params ?? {} },
+              renderer: async (params?: Record<string, string | string[]>) =>
+                createElement(
+                  component,
+                  { params: staticParams ?? params ?? {} },
                   <Children />,
-                );
-              },
+                ),
               ...(sourceFile ? { sourceFile } : {}),
               ...(getEtag
                 ? {
