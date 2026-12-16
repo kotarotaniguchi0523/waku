@@ -57,6 +57,17 @@ describe('buildMergePatch', () => {
     expect(patch.shared).toBeUndefined();
   });
 
+  it('distinguishes an absent key from an own undefined value', () => {
+    const outcome = loaded('/next', { shared: 'response' });
+    const options = { settled: route('/start') };
+    expect(
+      buildMergePatch(outcome, { shared: undefined }, {}, options),
+    ).toEqual({});
+    expect(
+      buildMergePatch(outcome, {}, { shared: undefined }, options),
+    ).toEqual({});
+  });
+
   it('skips a key that appeared or disappeared in current vs base', () => {
     const patchAdded = buildMergePatch(
       loaded('/next', { extra: 1 }),

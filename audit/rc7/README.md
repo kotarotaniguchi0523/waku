@@ -22,3 +22,21 @@ Fork GitHub Issues are disabled (HTTP 410); use this log as an interim tracker.
 - AUDIT-004: Server element builder treated inherited Object.prototype members as previously advertised validators, emitting a spurious clear entry. Read only own client validators.
 
 New Tear tests also cover valid ETag header round trips, selected element/validator pairs, and replacement slice success in both settlement orders. The merge conflict models use symbolic +0/-0/NaN; the slice model covers two requests and success ordering only.
+
+## Pass 4: test effectiveness
+
+Model-based test (Tear 0.3.1, Bun 1.4.5): from audit/rc7, after compiling Waku and running npm ci:
+
+```sh
+npx tear test prefetch.tear.ts --seeds 2510..2512 --runs 40 --max-steps 24 --concurrency 1 --schedule random --keep-going --quiet-runs 40 --json
+```
+
+120/120 trials, 2880 steps. A temporary mutation replacing `!reservation.pending &&` with `true &&` in prefetch-cache.ts was detected and shrunk to four steps (original 19). Reverted the mutation. Replay token for the mutated version: `tpbt1_VFBCVAEBm8e80_0FFUsEAAIFAAAAAAAABwAAAAAAAwkAAAAAAAEHAAAAAPG_rjM`.
+
+Mutator 0.5.9: scoped Vitest config includes only router-merge-patch.test.ts and minimal-etags.test.tsx (merged with the existing vitest.config.ts); install Mutator inside the Vite workspace filesystem allowlist without modifying Waku's dependencies. From packages/waku, run:
+
+```sh
+mutator --include src/router/client-core-utils/merge-patch.ts --include src/lib/utils-server/build-elements.ts --runner vitest --config vitest.mutation-audit.config.ts --reporter agent --no-weak-mutation --no-arid --enable-mutator ArrayElement --enable-mutator ObjectProperty --no-typecheck --concurrency 1 --max-workers 1 --kill-matrix --time-budget 60
+```
+
+Baseline 54/55 killed (98.18%). The surviving conditional removed the own-key presence check; a regression test now distinguishes missing keys from own undefined values in both directions. Rerun: 55/55 killed, zero gaps or warnings. Scope is two source files and two test suites, not the entire repository. No production changes. Model test is sequential and does not exercise late settlement after clear or TTL/eviction.
