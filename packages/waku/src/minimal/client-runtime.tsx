@@ -449,12 +449,18 @@ export function Root({
     };
   }, [initialElements, initialInput, store]);
   useEffect(() => {
+    let active = true;
     elements.then(
       (resolved) => {
-        store.etags = collectEtags(resolved);
+        if (active) {
+          store.etags = collectEtags(resolved);
+        }
       },
       () => {},
     );
+    return () => {
+      active = false;
+    };
   }, [elements, store]);
   return (
     <RootStoreContext value={store}>
