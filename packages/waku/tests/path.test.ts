@@ -3,6 +3,7 @@ import { removeBase } from '../src/lib/utils-isomorphic/path.js';
 import {
   decodeFileName,
   encodePath,
+  encodeParam,
   getPathMapping,
   parsePathWithSlug,
   pathSpecToRegExpSource,
@@ -120,6 +121,26 @@ describe('parsePathWithSlug', () => {
 });
 
 describe('getPathMapping', () => {
+  test('matches unnamed groups and wildcards without creating parameter keys', () => {
+    expect(getPathMapping([{ type: 'group' }], '/a')).toEqual({});
+    expect(getPathMapping([{ type: 'wildcard' }], '/')).toEqual({});
+    expect(getPathMapping([{ type: 'wildcard' }], '/a/b')).toEqual({});
+  });
+
+  test('encodes every separator in a parameter', () => {
+    expect(encodeParam('a/b\\c/d')).toBe('a%2Fb%5Cc%2Fd');
+  });
+
+  test('preserves ordinary property descriptors for __proto__ params', () => {
+    const result = getPathMapping(parsePathWithSlug('/[__proto__]'), '/a');
+    expect(Object.getOwnPropertyDescriptor(result, '__proto__')).toEqual({
+      value: 'a',
+      enumerable: true,
+      writable: true,
+      configurable: true,
+    });
+  });
+
   test('handles literal paths', () => {
     const pathSpec = parsePathWithSlug('/foo/bar');
     expect(getPathMapping(pathSpec, '/foo/bar')).toEqual({});

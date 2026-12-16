@@ -90,7 +90,7 @@ describe('router prefetch manager', () => {
     };
     manager.prefetch('/x', '', fetcher, { ttl: 1000 });
     expect(manager.get('/x', '')).toBeDefined();
-    vi.advanceTimersByTime(1001);
+    vi.advanceTimersByTime(1000);
     expect(manager.get('/x', '')).toBeUndefined();
     manager.prefetch('/x', '', fetcher, { ttl: 1000 });
     expect(calls).toBe(2);
@@ -255,6 +255,52 @@ describe('router prefetch manager', () => {
     await Promise.resolve();
     manager.prefetch('/p', 'q=c', fetcher, { mode: 'once' });
     expect(fetcher).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not delete a replacement reservation when an evicted request rejects', async () => {
+    const manager = createPrefetchManager();
+    let rejectOld!: (reason: unknown) => void;
+    manager.prefetch(
+      '/p',
+      'a',
+      () =>
+        new Promise((_resolve, reject) => {
+          rejectOld = reject;
+        }),
+      undefined,
+    );
+    for (let i = 0; i < PREFETCH_LIMIT_FOR_TEST; i++) {
+      manager.prefetch('/other/' + i, '', pending, undefined);
+    }
+    manager.prefetch('/p', 'a', pending, undefined);
+    const replacement = manager.get('/p', 'a');
+    expect(replacement).toBeDefined();
+    rejectOld(new Error('network'));
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(manager.get('/p', 'a')).toBe(replacement);
+    const fetcher = vi.fn(pending);
+    manager.prefetch('/p', 'b', fetcher, { mode: 'once' });
+    expect(fetcher).not.toHaveBeenCalled();
+  });
+
+  it('expires pending and rejected-by-policy entries but retains selected responses', async () => {
+    const manager = createPrefetchManager();
+    await settle(manager, '/keep', 'a', { keep: 1 });
+    await settle(manager, '/drop', 'b', { drop: 2 });
+    manager.prefetch('/pending', 'c', pending, undefined);
+    const keep = vi.fn((path: string, _elements: Elements) => path === '/keep');
+
+    manager.expire(keep);
+
+    expect(manager.get('/keep', 'a')?.resolved).toEqual({ keep: 1 });
+    expect(manager.get('/drop', 'b')).toBeUndefined();
+    expect(manager.get('/pending', 'c')).toBeUndefined();
+    expect(keep.mock.calls).toEqual([
+      ['/keep', { keep: 1 }],
+      ['/drop', { drop: 2 }],
+    ]);
+    expect(manager.getElements('/drop')).toEqual({ drop: 2 });
   });
 
   it('a prefetch in flight at clear() completes into a detached store', async () => {

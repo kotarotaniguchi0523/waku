@@ -1832,6 +1832,19 @@ describe('Slice', () => {
     view.unmount();
   });
 
+  test('registers each valid lazy slice once and rejects invalid IDs', () => {
+    const cache = slices();
+    cache.registerLazySlice('a');
+    cache.registerLazySlice('a');
+    cache.registerLazySlice('b');
+    expect(() => cache.registerLazySlice('../invalid')).toThrow(
+      'Invalid slice id',
+    );
+    const registered: string[] = [];
+    cache.forEachRegisteredLazySlice((id) => registered.push(id));
+    expect(registered).toEqual(['a', 'b']);
+  });
+
   test('lazy slice fetches once, dedupes, and clears the request on completion', async () => {
     const view = await renderWithMinimalRoot(
       <>
@@ -1978,6 +1991,7 @@ describe('Slice', () => {
       stale.resolve({ [slotId]: 'stale' });
     });
     expect(mergeHmr).not.toHaveBeenCalled();
+    expect(mergeLazy).not.toHaveBeenCalled();
 
     await act(async () => {
       fresh.resolve({ [slotId]: 'fresh' });
