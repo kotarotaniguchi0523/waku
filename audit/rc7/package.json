@@ -1,0 +1,21 @@
+{
+  "name": "waku-rc7-audit",
+  "version": "1.0.0",
+  "description": "",
+  "main": "index.js",
+  "scripts": {
+    "test": "node --import tsx --test *.test.ts",
+    "model": "tla prefetch-fixed-model.ts",
+    "counterexample": "tla prefetch-model.ts"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "type": "module",
+  "dependencies": {
+    "@anomaly/tear": "^0.3.1",
+    "tla": "^0.0.21",
+    "tsx": "^4.23.16"
+  },
+  "private": true
+}
