@@ -5,11 +5,11 @@ import {
   decideRouteIntent,
   getRouteIntentDecision,
 } from '../src/router/client-core-utils/route-follow.js';
+import { parseRoute } from '../src/router/client-core-utils/route-url.js';
 import {
   HAS404_ID,
   ROUTE_ID,
 } from '../src/router/isomorphic-utils/router-protocol.js';
-import { parseRoute } from '../src/router/client-core-utils/route-url.js';
 
 beforeEach(() => {
   vi.stubEnv('WAKU_CONFIG_BASE_PATH', '/');

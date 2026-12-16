@@ -5,8 +5,8 @@ import { ETAGS_ID } from '../src/lib/utils-isomorphic/etags.js';
 import { createBuildIdMismatchForTest } from '../src/minimal/client-runtime.js';
 import { adoptElements } from '../src/minimal/client-utils/element-etags.js';
 import type { FetchRsc } from '../src/minimal/client-utils/root-store.js';
-import { load, rejectOnAbort } from '../src/router/client-core-utils/load.js';
 import { getRouterCacheForTest } from '../src/router/client-core-utils/caches.js';
+import { load, rejectOnAbort } from '../src/router/client-core-utils/load.js';
 import {
   HAS404_ID,
   INTENT_ID,
