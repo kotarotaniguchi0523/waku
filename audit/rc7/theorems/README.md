@@ -62,3 +62,27 @@ PASS: query reuse=new; path base=old with matching old tag; revalidation=new; dy
 `prefetch-start-order.ts` refutes the assumption that a later-started request necessarily observes a newer server snapshot. Trace: startFirst, startSecond, sampleSecond(v1), mutate(v2), sampleFirst(v2). 36 generated, 20 distinct at violation, exit 12. Thus a request-start generation guard could discard newer data, and a global path guard could discard valid contributions from other queries. No production change proposed on the basis of this counterexample alone. A server revision protocol would be required for authoritative freshness ordering; ETags are equality validators, not sequence numbers.
 
 Focused Vitest: prefetch-cache, minimal-etags, router-commit: 103/103, 3 files. Compile and actual reproducer passed. Full unit/E2E and comprehensive implementation refinement not run.
+
+## Navigation authority, build isolation and element merge
+
+Base 0194f61. TLA-ts 0.0.21, Node 24 Vercel Sandbox. New strict proofs:
+`NavigationAuthority.tla` (4 theorems, 9 obligations): active is either absent or the newest issued identity; a superseded/cancelled request cannot queue a result or add effects; queued authority is monotonic. Corresponds to requestRef identity check after cache.load in navigation.ts. It does not prove that an already queued React update cannot commit, nor that callbacks are non-reentrant. Completion is abstract and can be repeated in this unbounded model.
+`BuildIsolation.tla` (3, 8): accepted responses belong only to the configured build; mismatch does not adopt; matching response does not increment rejection. Assumes nonempty configured build ID, the checked fetch path, and truthful build metadata, not arbitrary custom enhancers or HMR.
+`ReloadGuard.tla` (3, 8): automatic reload occurs at most once for a given tab/build marker, marker disables another automatic reload, explicit reload does not increment automatic count. Assumes functioning persistent sessionStorage and no external deletion of marker; deliberate override and storage failures are exceptions in actual code.
+`EtagMerge.tla` (6, 6): chosen value/tag pair preserved, excluded pair unchanged, untagged replacement clears tag, no invented tag, composition law and idempotence with fixed per-slot selection. Abstract single-slot model; absent incoming slot means not selected; NoTag denotes absence, not an on-wire tag. Composition is for fixed selections, not arbitrary stateful filters.
+
+All 16 named theorems / 31 obligations passed strict TLAPS with fresh caches. Cumulative: 38 named theorems / 68 obligations.
+
+Run from this directory:
+```sh
+for module in NavigationAuthority BuildIsolation ReloadGuard EtagMerge; do
+  ../node_modules/.bin/tla tlapm --strict --threads 1 --cache-dir /tmp/waku-next-proof "$module.tla" || exit 1
+done
+../node_modules/.bin/tla navigation-interleaving.ts
+```
+
+Finite navigation model: at most three requests; same authority guard plus at-most-once completion assumption (Promise settlement), cancel and arbitrary response order. 48 generated, 27 distinct, 0 remaining, monotonic queue and bounded effects. It is not React scheduling or an actual implementation refinement proof.
+
+Actual ETag code validation from audit/rc7: `node --import tsx theorems/etag-merge-validation.ts`. Exhaustively tests 49 records on each side (two slots, seven states each: absent or one of two values including own undefined, each with one of three tags including no tag), four filter masks: 9604 cases. Compares actual adoptElements/combineElements/collectEtags against a separate pair selection oracle, checks input preservation and repeated-merge idempotence. All passed. Uses a single source module instance for the WeakMap. Excludes invalid/reserved keys, arbitrary symbol keys, object identity and stateful filters.
+
+Compile passed. Focused Vitest 304/304, six files: minimal-etags, minimal-client, minimal-rsc-enhancers, router-client, router-commit, router-load. No production code change. Full unit/E2E and general proof of refinement not performed.
