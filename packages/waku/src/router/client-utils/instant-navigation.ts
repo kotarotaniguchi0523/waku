@@ -23,7 +23,6 @@ type Elements = Readonly<Record<string | symbol, unknown>>;
 
 type InstantAttempt = {
   route: RouteProps;
-  url: URL;
   follows: number;
 };
 
