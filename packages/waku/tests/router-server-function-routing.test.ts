@@ -79,6 +79,56 @@ test('in-flight actions use committed callbacks and an old cleanup cannot clear 
   ).rejects.toThrow('Server function routing is not connected');
 });
 
+test('preserves request headers and accepts URL inputs without headers', async () => {
+  const controller = createServerFunctionRouting();
+  controller.connect(createConnection('/first'));
+  const transport = vi.fn<typeof fetch>(async () => new Response());
+  const request = controller.enhancer(async (_path, _params, options) => {
+    await options.fetch(
+      new Request('http://localhost/action', {
+        headers: { 'X-Test': 'request' },
+      }),
+    );
+    await options.fetch(new URL('http://localhost/action'));
+    await options.fetch('http://localhost/action', {
+      headers: { 'X-Test': 'init' },
+    });
+    return { elements: {} };
+  });
+  await request('F/action', [], { type: 'call', fetch: transport });
+  const headers = transport.mock.calls.map(
+    ([, init]) => new Headers(init?.headers),
+  );
+  expect(headers.map((h) => h.get('X-Test'))).toEqual([
+    'request',
+    null,
+    'init',
+  ]);
+  expect(headers.map((h) => h.get(ACTION_LOCATION_HEADER))).toEqual([
+    '/first?q=1',
+    '/first?q=1',
+    '/first?q=1',
+  ]);
+});
+
+test('strips origin metadata from an accepted same-route response', async () => {
+  const controller = createServerFunctionRouting();
+  const connection = createConnection('/first');
+  controller.connect(connection);
+  const request = controller.enhancer(async () => ({
+    elements: {
+      [IS_ORIGIN_ID]: true,
+      [ROUTE_ID]: ['/first', 'q=1'],
+      page: 'updated',
+    },
+  }));
+  await request('F/action', [], { type: 'call', fetch: globalThis.fetch });
+  expect(connection.applyRouteResponse).toHaveBeenCalledExactlyOnceWith({
+    [ROUTE_ID]: ['/first', 'q=1'],
+    page: 'updated',
+  });
+});
+
 test('controllers own independent connections', async () => {
   const first = createServerFunctionRouting();
   const second = createServerFunctionRouting();

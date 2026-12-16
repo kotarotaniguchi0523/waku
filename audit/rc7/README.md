@@ -58,3 +58,17 @@ npx tear test slice.tear.ts --seeds 2510..2512 --runs 40 --max-steps 24 --concur
 ```
 
 120/120 trials, 2880 steps. Checks request deduplication, replacement, stale success, and delivery to each caller against a reference model. Single slice ID, sequential actions with outstanding requests, success settlements only.
+
+## Pass 6: load, route follow and server function routing
+
+Mutator 0.5.9, same flags as pass 5, time budget 95s. Source includes load.ts, route-follow.ts and server-function-routing.ts under src/router/client-core-utils. Vitest includes router-load, router-server-function-routing, router-client, router-action-client, router-fetch-pipeline, router-caches, route-url, router-intent and router-error-route test suites.
+
+Baseline report: 157 killed, 28 survived, 21 no coverage, 140 pending; reported score 76.21%. Incomplete run. Added direct abort tests, non-404 HTTP error behavior, empty versus symbol-only payloads, intent observation and 404 availability, redirect error and follow limit, action transport headers and origin metadata filtering. Targeted 31 formerly missed mutations: 30 killed initially; remaining follow-limit mutant killed after adding the observed-intent budget test. This is not a full rerun score.
+
+Load MBT:
+
+```sh
+WAKU_CONFIG_BASE_PATH=/ npx tear test load.tear.ts --seeds 2510..2512 --runs 40 --max-steps 32 --concurrency 1 --schedule random --keep-going --quiet-runs 40 --json
+```
+
+120/120 trials, 3840 steps. Sequential actions over outstanding deferred fetches; checks abort, success, reuse, empty response, rejection, ready redirect and request/follow counters. Does not model React commits or concurrent navigation bindings.
