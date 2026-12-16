@@ -2,3 +2,5 @@ node_modules/
 .tear-failures/
 Program_TTrace_*
 states/
+
+.tlacache/
