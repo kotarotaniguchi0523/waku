@@ -46,3 +46,19 @@ After compiling Waku (pnpm run compile at repo root), from audit/rc7 run `node -
 TLA-ts supports TS state/action translation, bounded input enumeration, imported pure functions, state invariants, step properties, temporal operators (eventually, always-eventually, eventually-always, leads-to), weak/strong fairness, state constraints, TLC-style config, simulation, deadlock checking, traces, and TLAPS proof obligations. The full tool does not prove arbitrary TS runtime behavior or provide an automatic model-to-code refinement theorem. Proof assumptions and bounds must be reviewed. See https://tla-ts.com/docs/temporal-properties.md, https://tla-ts.com/docs/proving.md, https://tla-ts.com/docs/limits.md and https://tla-ts.com/docs/separate-models.md.
 
 Next: combined prefetch TTL/eviction/clear identities, multiple keys and stores, navigation abort and commit refinement, actual scheduler fairness, slice rejection/reload and multiple IDs, action reconnect with callback failure, ETag and build-ID composition, SSR/static routing. These are not claimed proved.
+
+## Counterexample investigation: cache coherence vs freshness
+
+The earlier latest-started-wins counterexample is real store divergence, but not sufficient to classify a product bug. The path store provides a retained ETag base and immutable shell, not a latest-response contract. The query entry is what navigation may reuse within TTL. See caches.ts, instant-navigation.ts, instant-elements.ts, and docs/guides/navigation-prefetching.mdx (prefetch and instant navigation).
+
+The executable `prefetch-order-validation.ts` uses the actual prefetch manager, buildElements, and the same compiled element-etags module instance that the manager uses. Run after compile from audit/rc7:
+```sh
+node --import tsx theorems/prefetch-order-validation.ts
+```
+PASS: query reuse=new; path base=old with matching old tag; revalidation=new; dynamic extra render=1; immutable renders=0. Also verifies that a late response cannot restore a query entry invalidated by expire(). The first draft of the reproducer imported the source rather than compiled element-etags module, accidentally creating a separate WeakMap for tags; corrected before recording results. The measured extra render is for this synthetic single-slot example, not a production benchmark.
+
+`PrefetchRevalidation.tla` (4 obligations): with valid content validators, a matching tag implies the same value; revalidation obtains the server snapshot value and tag whether it retains the base or receives a new pair. Assumes a valid nonempty validator and coherent server snapshot, not global freshness after concurrent mutations. `QueryIdentity.tla` (3 obligations): success does not reinsert a query entry, failure cannot remove a replacement entry, invalidation removes reuse. These are abstract action theorems, not refinement proofs. Both strict TLAPS runs passed with fresh caches.
+
+`prefetch-start-order.ts` refutes the assumption that a later-started request necessarily observes a newer server snapshot. Trace: startFirst, startSecond, sampleSecond(v1), mutate(v2), sampleFirst(v2). 36 generated, 20 distinct at violation, exit 12. Thus a request-start generation guard could discard newer data, and a global path guard could discard valid contributions from other queries. No production change proposed on the basis of this counterexample alone. A server revision protocol would be required for authoritative freshness ordering; ETags are equality validators, not sequence numbers.
+
+Focused Vitest: prefetch-cache, minimal-etags, router-commit: 103/103, 3 files. Compile and actual reproducer passed. Full unit/E2E and comprehensive implementation refinement not run.
