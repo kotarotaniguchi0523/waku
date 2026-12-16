@@ -5,8 +5,9 @@
   "main": "index.js",
   "scripts": {
     "test": "node --import tsx --test *.test.ts",
-    "model": "tla prefetch-fixed-model.ts",
-    "counterexample": "tla prefetch-model.ts"
+    "model": "tla prefetch-fixed-model.ts && tla merge-conflict-fixed-model.ts && tla slice-model.ts",
+    "counterexample": "tla prefetch-model.ts",
+    "counterexample:merge": "tla merge-conflict-model.ts"
   },
   "keywords": [],
   "author": "",

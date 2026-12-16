@@ -385,6 +385,15 @@ describe('unstable_buildElements', () => {
     expect(etags).toEqual({ changed: 'v2', immut: IMMUTABLE_ETAG, stale: '' });
   });
 
+  it('does not clear validators inherited from Object.prototype', async () => {
+    const { elements, etags } = await buildElements(
+      {},
+      { constructor: { render: () => 'el' } },
+    );
+    expect(elements).toEqual({ constructor: 'el' });
+    expect(etags).toEqual({});
+  });
+
   it('drops empty or invalid getEtag results server-side (no etag, not the clear sentinel)', async () => {
     const render = () => Promise.resolve('el');
     const { elements, etags } = await buildElements(

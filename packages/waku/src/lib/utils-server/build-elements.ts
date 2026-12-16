@@ -31,13 +31,16 @@ export async function buildElements(
         ? IMMUTABLE_ETAG
         : await elementSource.getEtag?.();
       const etag: Etag | undefined = isValidEtag(rawEtag) ? rawEtag : undefined;
-      if (etag !== undefined && etag === clientEtags[slotId]) {
+      const clientEtag = Object.hasOwn(clientEtags, slotId)
+        ? clientEtags[slotId]
+        : undefined;
+      if (etag !== undefined && etag === clientEtag) {
         return;
       }
       elements[slotId] = await elementSource.render();
       if (etag !== undefined) {
         etags[slotId] = etag;
-      } else if (clientEtags[slotId] !== undefined) {
+      } else if (clientEtag !== undefined) {
         // clear the client's now-stale tag
         etags[slotId] = '';
       }
