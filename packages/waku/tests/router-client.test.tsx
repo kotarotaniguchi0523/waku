@@ -1960,6 +1960,55 @@ describe('Slice', () => {
     expect(slices().getInFlightSliceCount()).toBe(0);
   });
 
+  test('clearing the cache retires pending slice replacements but keeps lazy registrations', async () => {
+    const old = createDeferred<Record<string, unknown>>();
+    const fresh = createDeferred<Record<string, unknown>>();
+    const fetch = vi
+      .fn()
+      .mockReturnValueOnce(old.promise)
+      .mockReturnValueOnce(fresh.promise);
+    const cache = getRouterCacheForTest(fetch);
+    const merge = vi.fn<Parameters<typeof cache.slices.fetchSlice>[1]>(
+      async (data) => data,
+    );
+    const reload = () => {
+      cache.clearCaches();
+      cache.slices.forEachRegisteredLazySlice((id) =>
+        cache.slices.fetchSlice(id, merge, true),
+      );
+    };
+    cache.slices.registerLazySlice('clock');
+    reload();
+    reload();
+    expect(fetch).toHaveBeenCalledTimes(2);
+    await act(async () => {
+      old.resolve({ clock: 'old' });
+    });
+    expect(merge).not.toHaveBeenCalled();
+    expect(cache.slices.getInFlightSliceCount()).toBe(1);
+    await act(async () => {
+      fresh.resolve({ clock: 'fresh' });
+    });
+    expect(merge).toHaveBeenCalledExactlyOnceWith({ clock: 'fresh' });
+  });
+
+  test('an earlier reload cannot make a dynamic route reusable after a cache clear', async () => {
+    const cache = getRouterCacheForTest(vi.fn());
+    const route = { path: '/post', query: '', hash: '' };
+    const base = {
+      [unstable_getRouteSlotId(route.path)]: 'dynamic',
+      [ROUTE_ID]: [route.path, ''],
+      [IS_STATIC_ID]: false,
+    };
+    const pending = Promise.resolve({ ...base, [IS_STATIC_ID]: true }).then(
+      cache.learnStaticFromElements,
+    );
+    cache.clearCaches();
+    cache.learnStaticFromElements(base);
+    await pending;
+    expect(cache.canReuseStaticRoute(route, base)).toBe(false);
+  });
+
   test('a replace slice fetch does not adopt an in-flight non-replace fetch', async () => {
     const stale = createDeferred<Record<string, unknown>>();
     const fresh = createDeferred<Record<string, unknown>>();
