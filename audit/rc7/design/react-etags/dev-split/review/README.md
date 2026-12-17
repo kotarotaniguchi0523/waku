@@ -1,0 +1,5 @@
+TLA-ts 0.0.21. Run tla combined.ts (1274 distinct states) and change dev to false (129). Both queues exhausted. Toggle late or bypass individually in dev to violate exact. A permanent root, two setups for B with dispatch origin fixed at setup, one concurrent action, up to two observed reloads. Only validator selection and dispatch safety. No proof of React scheduling, server freshness, rejection, or eventual completion.
+
+Run tla notification.ts for policy 1 live iteration, 2 snapshot, 3 snapshot plus membership. Only 3 satisfies the proposed contract (9 distinct states) for distinct callbacks with a nonthrowing A. A self-removing skips retained B with policy 1. Policy 2 invokes B even if removed. Initial forEach also existed before the change. This is a separate dev concern. Exception handling and same-function resubscription need a policy. No fix applied.
+
+For Node reproduction put variants.mjs in a directory next to waku-authority (checkout with dev-split prototype compiled via swc). Script probes compiled listeners and temporary variants. See variants.log. No browser HMR tested.
