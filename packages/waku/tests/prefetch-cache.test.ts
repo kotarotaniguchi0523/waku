@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ETAGS_ID } from '../src/lib/utils-isomorphic/etags.js';
 import {
   adoptElements,
-  collectEtags,
+  getEtagReader,
 } from '../src/minimal/client-utils/element-etags.js';
 import {
   PREFETCH_LIMIT_FOR_TEST,
@@ -206,7 +206,7 @@ describe('router prefetch manager', () => {
     );
     const elements = await manager.get('/p', 'q=b')!.promise;
     expect(elements).toEqual({ shared: 'cached', page: 'fresh' });
-    expect(collectEtags(elements)).toEqual({
+    expect(getEtagReader(elements)()).toEqual({
       shared: 'shared-v1',
       page: 'page-v2',
     });

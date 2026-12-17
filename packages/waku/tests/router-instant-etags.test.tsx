@@ -133,7 +133,9 @@ describe('instant element etags', () => {
     await flush();
 
     expect(view.container.textContent).toBe('a');
-    expect(getDefaultRootStore()?.etags.page).toBe(IMMUTABLE_ETAG);
+    expect(getDefaultRootStore()?.getCommittedEtags?.()?.page).toBe(
+      IMMUTABLE_ETAG,
+    );
 
     view.unmount();
   });
@@ -213,8 +215,12 @@ describe('instant element etags', () => {
     });
     await flush();
 
-    expect(getDefaultRootStore()?.etags.widget).toBe('etag-widget');
-    expect(getDefaultRootStore()?.etags.page).toBe(IMMUTABLE_ETAG);
+    expect(getDefaultRootStore()?.getCommittedEtags?.()?.widget).toBe(
+      'etag-widget',
+    );
+    expect(getDefaultRootStore()?.getCommittedEtags?.()?.page).toBe(
+      IMMUTABLE_ETAG,
+    );
 
     view.unmount();
   });

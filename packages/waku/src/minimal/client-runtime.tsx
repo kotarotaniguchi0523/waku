@@ -6,7 +6,6 @@ import {
   startTransition,
   use,
   useCallback,
-  useEffect,
   useLayoutEffect,
   useState,
 } from 'react';
@@ -26,8 +25,9 @@ import {
 import { CancelRenderBoundary } from './client-utils/cancel-render.js';
 import {
   adoptElements,
-  collectEtags,
   combineElements,
+  getEtagEpoch,
+  getEtagReader,
   isImmutableElement,
 } from './client-utils/element-etags.js';
 import {
@@ -54,6 +54,7 @@ import type { RegisterRscReloadListener } from './client-utils/rsc-reload.js';
 export { hasRenderCancellationDigest } from '../lib/utils-isomorphic/render-cancellation.js';
 export { formatRscUrl } from '../lib/utils-isomorphic/rsc-path.js';
 export { combineElements, isImmutableElement };
+export { reloadRsc } from './client-utils/rsc-reload.js';
 
 const { createFromFetch, encodeReply, createTemporaryReferenceSet } =
   RSDWClient;
@@ -79,6 +80,8 @@ const checkStatus = async (
 // only the client adds symbol keys; a decoded server payload has string keys
 type Elements = Readonly<Record<string | symbol, unknown>>;
 
+const createEmptyElements = (): Elements => ({});
+
 const mergeElementsPromise = (
   a: Promise<Elements>,
   b: Promise<Elements> | Elements,
@@ -88,7 +91,7 @@ const mergeElementsPromise = (
 type FetchRscElementsOptions = {
   type?: 'rsc' | 'call';
   signal?: AbortSignal;
-  etags?: Etags;
+  getEtags?: (() => Etags) | undefined;
   initial?: NonNullable<ReturnType<typeof consumeInitialRscEntry>>;
 };
 
@@ -98,25 +101,23 @@ const requestRsc = (
   rscParams: unknown,
   temporaryReferences: ReturnType<typeof createTemporaryReferenceSet>,
   signal: AbortSignal | undefined,
-  etags?: Etags,
+  getEtags: (() => Etags | undefined) | undefined,
 ): Promise<Response> => {
   const url = BASE_RSC_PATH + encodeRscPath(rscPath);
-  const init: RequestInit = {
+  const createInit = (): RequestInit => ({
     headers: {
-      [ETAGS_HEADER]: serializeClientEtags(etags ?? {}),
+      [ETAGS_HEADER]: serializeClientEtags(getEtags?.() ?? {}),
     },
-  };
-  if (signal) {
-    init.signal = signal;
-  }
+    ...(signal ? { signal } : {}),
+  });
   if (rscParams === undefined) {
-    return fetchFn(url, init);
+    return fetchFn(url, createInit());
   }
   if (rscParams instanceof URLSearchParams) {
-    return fetchFn(url + '?' + rscParams, init);
+    return fetchFn(url + '?' + rscParams, createInit());
   }
   return encodeReply(rscParams, { temporaryReferences }).then((body) =>
-    fetchFn(url, { ...init, method: 'POST', body }),
+    fetchFn(url, { ...createInit(), method: 'POST', body }),
   );
 };
 
@@ -207,6 +208,7 @@ const fetchRscElements = (
         : undefined;
     const fetchFn = debug?.fetchFn || transport;
     const temporaryReferences = createTemporaryReferenceSet();
+    let epoch = 0;
     const responsePromise = initial
       ? initial.response
       : requestRsc(
@@ -215,18 +217,24 @@ const fetchRscElements = (
           params,
           temporaryReferences,
           signal,
-          options.etags,
+          import.meta.env?.DEV
+            ? () => {
+                epoch = getEtagEpoch();
+                return options.getEtags?.();
+              }
+            : options.getEtags,
         );
-    const elements = decodeRsc(
+    const decoded = decodeRsc(
       responsePromise,
       temporaryReferences,
       debug?.debugChannel,
     ).then(checkBuildId);
-    return elements.then((data) =>
-      type === 'call'
-        ? { elements: adoptElements(data), value: data._value }
-        : { elements: adoptElements(data) },
-    );
+    return decoded.then((data) => {
+      const elements = import.meta.env?.DEV
+        ? adoptElements(data, epoch)
+        : adoptElements(data);
+      return type === 'call' ? { elements, value: data._value } : { elements };
+    });
   };
   try {
     for (const enhance of rscEnhancers) {
@@ -248,7 +256,7 @@ export async function callServerRsc(serverFunctionId: string, args: unknown[]) {
   const { elements: data, value } = await fetchRscElements(
     rscPath,
     args,
-    { type: 'call', etags: rootStore?.etags ?? {} },
+    { type: 'call', getEtags: rootStore?.getCommittedEtags },
     rootStore?.rscEnhancers,
   ).catch(reloadOnBuildIdMismatch);
   if (Reflect.ownKeys(data).length) {
@@ -271,16 +279,18 @@ const fetchRsc = (
   rscParams: unknown,
   options: FetchRscOptions | undefined,
   store: RootStore | undefined,
-): Promise<Elements> =>
-  fetchRscElements(
+): Promise<Elements> => {
+  const base = options?.unstable_base;
+  return fetchRscElements(
     rscPath,
     rscParams,
     {
-      etags: collectEtags(options?.unstable_base ?? {}),
+      getEtags: base ? getEtagReader(base) : undefined,
       ...(options?.signal ? { signal: options.signal } : {}),
     },
     store?.rscEnhancers,
   ).then(({ elements }) => elements);
+};
 
 const getInitialRsc = (
   rscPath: string,
@@ -295,7 +305,7 @@ const getInitialRsc = (
       return fetchRscElements(
         rscPath,
         rscParams,
-        initial ? { initial } : { etags: {} },
+        initial ? { initial } : {},
         initial ? EMPTY_RSC_ENHANCERS : rscEnhancers,
       ).then(({ elements }) => elements, reloadOnBuildIdMismatch);
     },
@@ -355,7 +365,7 @@ export function useMergeElements() {
         return Promise.resolve({});
       }
       const elements = Promise.resolve(data);
-      const recovered = elements.catch(() => ({}));
+      const recovered = elements.catch(createEmptyElements);
       store.setElements((prev) => merge(prev, recovered));
       return elements;
     },
@@ -379,6 +389,18 @@ export function useRegisterRscReloadListener() {
     [store],
   );
 }
+
+// Keep pending Promise reactions independent of the Root and its enhancers.
+const createEtagSource = (elements: Promise<Elements>) => {
+  const source: { getEtags?: () => Etags } = {};
+  void elements.then(
+    (resolved) => {
+      source.getEtags = getEtagReader(resolved);
+    },
+    () => {},
+  );
+  return source;
+};
 
 /**
  * Client root. Seeds the initial elements, bridges the store to React state,
@@ -408,8 +430,12 @@ export function Root({
     getInitialRsc(...initialInput, rscEnhancers),
   );
   const [elements, setElements] = useState(initialElements);
-  const [store] = useState(() => {
+  const [{ store, publish }] = useState(() => {
+    let committed: ReturnType<typeof createEtagSource> | undefined;
     const store: RootStore = {
+      get getCommittedEtags() {
+        return committed?.getEtags;
+      },
       setElements: (update) => {
         const results = new WeakMap<Promise<Elements>, Promise<Elements>>();
         setElements((prev) => {
@@ -421,12 +447,17 @@ export function Root({
           return next;
         });
       },
-      etags: {},
       rscEnhancers: [...rscEnhancers],
       fetchRsc: (rscPath, rscParams, options) =>
         fetchRsc(rscPath, rscParams, options, store),
     };
-    return store;
+    const publish = (pending: Promise<Elements>) => {
+      committed = createEtagSource(pending);
+      return () => {
+        committed = undefined;
+      };
+    };
+    return { store, publish };
   });
   useLayoutEffect(() => {
     releaseInitialRscEntry(...initialInput, initialElements);
@@ -448,20 +479,7 @@ export function Root({
       unregisterReload?.();
     };
   }, [initialElements, initialInput, store]);
-  useEffect(() => {
-    let active = true;
-    elements.then(
-      (resolved) => {
-        if (active) {
-          store.etags = collectEtags(resolved);
-        }
-      },
-      () => {},
-    );
-    return () => {
-      active = false;
-    };
-  }, [elements, store]);
+  useLayoutEffect(() => publish(elements), [elements, publish]);
   return (
     <RootStoreContext value={store}>
       <ElementsContext value={elements}>

@@ -31,7 +31,7 @@ import {
 } from '../src/minimal/client-runtime.js';
 import {
   adoptElements,
-  collectEtags,
+  getEtagReader,
   isImmutableElement,
 } from '../src/minimal/client-utils/element-etags.js';
 import {
@@ -2747,7 +2747,7 @@ describe('Router integration', () => {
 
       let reloadEtags: Etags | undefined;
       refetch.mockImplementationOnce(async (_rscPath, _rscParams, options) => {
-        reloadEtags = collectEtags(options?.unstable_base ?? {});
+        reloadEtags = getEtagReader(options?.unstable_base ?? {})();
         return {
           [slotId]: <Content label="reloaded" />,
           [ETAGS_ID]: { [slotId]: 'reloaded' },
@@ -5567,12 +5567,12 @@ describe('Router integration', () => {
       expect.objectContaining({ unstable_base: expect.any(Object) }),
     );
     const refetchBase = refetch.mock.calls.at(-1)?.[2]?.unstable_base ?? {};
-    expect(collectEtags(refetchBase)).toEqual({
+    expect(getEtagReader(refetchBase)()).toEqual({
       [freshSlotId]: IMMUTABLE_ETAG,
     });
     const swrBase =
       testHoisted.instantMerges.find((merge) => merge.base)?.base ?? {};
-    expect(collectEtags(swrBase)).toEqual({ [freshSlotId]: IMMUTABLE_ETAG });
+    expect(getEtagReader(swrBase)()).toEqual({ [freshSlotId]: IMMUTABLE_ETAG });
 
     dateNow.mockRestore();
     view.unmount();

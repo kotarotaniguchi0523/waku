@@ -42,7 +42,7 @@ export type FetchRsc = (
 
 export type RootStore = {
   setElements: SetElements;
-  etags: Etags;
+  readonly getCommittedEtags?: (() => Etags) | undefined;
   rscEnhancers: readonly RscEnhancer[];
   fetchRsc: FetchRsc;
 };
@@ -51,12 +51,6 @@ const mountedRootStores: RootStore[] = [];
 
 export function getDefaultRootStore(): RootStore | undefined {
   return mountedRootStores.at(-1);
-}
-
-export function clearRootCachedEtags(): void {
-  mountedRootStores.forEach((store) => {
-    store.etags = {};
-  });
 }
 
 export function registerRootStore(store: RootStore) {

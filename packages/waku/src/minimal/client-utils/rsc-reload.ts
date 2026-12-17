@@ -1,5 +1,6 @@
+import { invalidateEtags } from './element-etags.js';
 import { clearInitialRscEntries } from './initial-rsc-store.js';
-import { clearRootCachedEtags, getDefaultRootStore } from './root-store.js';
+import { getDefaultRootStore } from './root-store.js';
 import type { RootStore } from './root-store.js';
 
 type Unregister = () => void;
@@ -40,11 +41,27 @@ const activateDefaultRscReloadListener = (): void => {
   globalThis.__WAKU_REFETCH_RSC__ = reload?.replacement ?? reload?.fallback;
 };
 
+let dispatching = false;
+
+export function reloadRsc(): void {
+  invalidateEtags();
+  clearInitialRscEntries();
+  const previous = dispatching;
+  dispatching = true;
+  try {
+    globalThis.__WAKU_RSC_RELOAD_LISTENERS__?.forEach((listener) => listener());
+  } finally {
+    dispatching = previous;
+  }
+}
+
 const createRscReloadListener =
   (listener: () => void): Unregister =>
   () => {
-    clearRootCachedEtags();
-    clearInitialRscEntries();
+    if (!dispatching) {
+      invalidateEtags();
+      clearInitialRscEntries();
+    }
     listener();
   };
 

@@ -22,7 +22,7 @@ import {
 } from '../src/lib/utils-isomorphic/etags.js';
 import {
   adoptElements,
-  collectEtags,
+  getEtagReader,
 } from '../src/minimal/client-utils/element-etags.js';
 import { clearInitialRscEntries } from '../src/minimal/client-utils/initial-rsc-store.js';
 import { getDefaultRootStore } from '../src/minimal/client-utils/root-store.js';
@@ -141,7 +141,7 @@ describe('minimal per-slot cache-validator (carry + replay)', () => {
     );
     await flush();
 
-    const cached = getDefaultRootStore()?.etags ?? {};
+    const cached = getDefaultRootStore()?.getCommittedEtags?.() ?? {};
     expect(cached.page).toBe('etag-foo');
     expect(cached.bar).toBe('etag-bar');
     expect(cached.static).toBe(1);
@@ -181,13 +181,15 @@ describe('minimal per-slot cache-validator (carry + replay)', () => {
       });
       await flush();
       expect(await current).toEqual({ page: 'new' });
-      expect(getDefaultRootStore()?.etags).toEqual({ page: 'new' });
+      expect(getDefaultRootStore()?.getCommittedEtags?.()).toEqual({
+        page: 'new',
+      });
       await act(async () => {
         resolveOld(adoptElements({ page: 'old', [ETAGS_ID]: { page: 'old' } }));
       });
       await flush();
       expect(await current).toEqual({ page: 'new' });
-      const validators = getDefaultRootStore()!.etags;
+      const validators = getDefaultRootStore()!.getCommittedEtags!();
       expect(validators).toEqual({ page: 'new' });
       const result = await buildElements(validators, {
         page: { getEtag: async () => 'old', render: () => 'old' },
@@ -295,7 +297,7 @@ describe('minimal per-slot cache-validator (carry + replay)', () => {
       filter: () => false,
     });
 
-    expect(collectEtags(kept)).toEqual({ content: 'v1' });
+    expect(getEtagReader(kept)()).toEqual({ content: 'v1' });
   });
 
   it('two records keep their own claims for one slot', async () => {
@@ -369,7 +371,7 @@ describe('minimal per-slot cache-validator (carry + replay)', () => {
 
     expect(sentEtags()).toEqual({ widget: 'widget-v1' });
     expect(patch).toEqual({ sidebar: 0, page: 'returned' });
-    expect(collectEtags(patch)).toEqual({ page: 'page-v1' });
+    expect(getEtagReader(patch)()).toEqual({ page: 'page-v1' });
   });
 
   it('sends a non-ASCII slot id in a header a browser accepts', async () => {

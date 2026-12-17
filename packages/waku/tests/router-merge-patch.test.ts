@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { ETAGS_ID } from '../src/lib/utils-isomorphic/etags.js';
 import {
   adoptElements,
-  collectEtags,
+  getEtagReader,
 } from '../src/minimal/client-utils/element-etags.js';
 import { buildMergePatch } from '../src/router/client-core-utils/merge-patch.js';
 import { ROUTER_STATE_ID } from '../src/router/client-utils/router-state.js';
@@ -106,7 +106,7 @@ describe('buildMergePatch', () => {
       { settled: route('/start') },
     );
     expect(patch[slot]).toBe('next');
-    expect(collectEtags(patch)).toEqual({ [slot]: 'v2' });
+    expect(getEtagReader(patch)()).toEqual({ [slot]: 'v2' });
   });
 
   it('does not force the route slot when the rsc route is unchanged', () => {
