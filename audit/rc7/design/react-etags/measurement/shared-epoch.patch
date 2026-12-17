@@ -1,0 +1,94 @@
+--- a/packages/waku/src/minimal/client-utils/element-etags.ts
++++ b/packages/waku/src/minimal/client-utils/element-etags.ts
+@@ -7,7 +7,11 @@
+ 
+ type Elements = Readonly<Record<string | symbol, unknown>>;
+ 
+-type SlotEtags = Map<string | symbol, readonly [Etag, number]>;
++type SlotEtags = {
++  epoch: number;
++  tags: Map<string | symbol, Etag>;
++  stale?: Set<string | symbol>;
++};
+ 
+ let etagEpoch = 0;
+ 
+@@ -21,10 +25,10 @@
+ 
+ const slotEtagsByElements = new WeakMap<Elements, SlotEtags>();
+ 
+-const ensureSlotEtags = (elements: Elements): SlotEtags => {
++const ensureSlotEtags = (elements: Elements, epoch = etagEpoch): SlotEtags => {
+   let slotEtags = slotEtagsByElements.get(elements);
+   if (!slotEtags) {
+-    slotEtags = new Map();
++    slotEtags = { epoch, tags: new Map() };
+     slotEtagsByElements.set(elements, slotEtags);
+   }
+   return slotEtags;
+@@ -35,17 +39,20 @@
+   elements: Elements,
+   slotId: string,
+ ): boolean {
+-  return slotEtagsByElements.get(elements)?.get(slotId)?.[0] === IMMUTABLE_ETAG;
++  return slotEtagsByElements.get(elements)?.tags.get(slotId) === IMMUTABLE_ETAG;
+ }
+ 
+ export function collectEtags(elements: Elements): Etags {
+-  const etags: Etags = {};
+-  for (const [key, [etag, epoch]] of slotEtagsByElements.get(elements) ?? []) {
+-    if (epoch === etagEpoch) {
+-      etags[key as string] = etag;
+-    }
++  const slotEtags = slotEtagsByElements.get(elements);
++  if (!slotEtags || slotEtags.epoch !== etagEpoch) {
++    return {};
+   }
+-  return etags;
++  const stale = slotEtags.stale;
++  return Object.fromEntries(
++    stale?.size
++      ? [...slotEtags.tags].filter(([key]) => !stale.has(key))
++      : slotEtags.tags,
++  );
+ }
+ 
+ export function adoptElements(data: Elements, epoch = etagEpoch): Elements {
+@@ -53,10 +60,10 @@
+     Object.entries(data).filter(([key]) => !key.startsWith('_')),
+   );
+   const etags = (data[ETAGS_ID] as Record<string, unknown> | undefined) ?? {};
+-  const slotEtags = ensureSlotEtags(elements);
++  const slotEtags = ensureSlotEtags(elements, epoch);
+   for (const [slotId, etag] of Object.entries(etags)) {
+     if (Object.hasOwn(elements, slotId) && isValidEtag(etag)) {
+-      slotEtags.set(slotId, [etag, epoch]);
++      slotEtags.tags.set(slotId, etag);
+     }
+   }
+   return elements;
+@@ -68,11 +75,20 @@
+   key: string | symbol,
+ ): void => {
+   target[key] = source[key];
+-  const etag = slotEtagsByElements.get(source)?.get(key);
+-  if (etag === undefined) {
+-    slotEtagsByElements.get(target)?.delete(key);
++  const sourceEtags = slotEtagsByElements.get(source);
++  const etag = sourceEtags?.tags.get(key);
++  if (!sourceEtags || etag === undefined) {
++    const targetEtags = slotEtagsByElements.get(target);
++    targetEtags?.tags.delete(key);
++    targetEtags?.stale?.delete(key);
+   } else {
+-    ensureSlotEtags(target).set(key, etag);
++    const targetEtags = ensureSlotEtags(target);
++    targetEtags.tags.set(key, etag);
++    if (sourceEtags.epoch !== etagEpoch || sourceEtags.stale?.has(key)) {
++      (targetEtags.stale ??= new Set()).add(key);
++    } else {
++      targetEtags.stale?.delete(key);
++    }
+   }
+ };
+ 

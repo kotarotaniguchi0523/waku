@@ -1,0 +1,29 @@
+diff --git a/packages/waku/src/minimal/client-runtime.tsx b/packages/waku/src/minimal/client-runtime.tsx
+index 202f78e..cc88a87 100644
+--- a/packages/waku/src/minimal/client-runtime.tsx
++++ b/packages/waku/src/minimal/client-runtime.tsx
+@@ -6,7 +6,6 @@ import {
+   startTransition,
+   use,
+   useCallback,
+-  useEffect,
+   useLayoutEffect,
+   useState,
+ } from 'react';
+@@ -448,7 +447,7 @@ export function Root({
+       unregisterReload?.();
+     };
+   }, [initialElements, initialInput, store]);
+-  useEffect(() => {
++  useLayoutEffect(() => {
+     let active = true;
+     elements.then(
+       (resolved) => {
+@@ -460,6 +459,7 @@ export function Root({
+     );
+     return () => {
+       active = false;
++      store.etags = {};
+     };
+   }, [elements, store]);
+   return (
