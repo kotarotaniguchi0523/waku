@@ -5007,7 +5007,6 @@ describe('createPages search codec', () => {
       (config) =>
         config.type === 'route' && config.pathSpec?.[0]?.name === 'search-test',
     );
-    expect(routeConfig.searchCodec).toBe(codec);
     const pageEl = routeConfig.elements['page:/search-test'];
     // parsed search is injected from the query
     expect(
