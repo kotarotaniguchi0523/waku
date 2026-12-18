@@ -34,6 +34,17 @@ describe('buildMergePatch', () => {
     expect(patch.shared).toBe('new');
   });
 
+  it('treats NaN as unchanged and distinguishes signed zeros', () => {
+    const outcome = loaded('/next', { shared: 'response' });
+    const options = { settled: route('/next') };
+    expect(
+      buildMergePatch(outcome, { shared: NaN }, { shared: NaN }, options),
+    ).toEqual({ shared: 'response' });
+    expect(
+      buildMergePatch(outcome, { shared: -0 }, { shared: 0 }, options),
+    ).toEqual({});
+  });
+
   it('skips a key a server action changed while the fetch waited', () => {
     const base = { shared: 'old' };
     const current = { shared: 'action' };

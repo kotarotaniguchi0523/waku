@@ -27,6 +27,6 @@ export function buildMergePatch(
       (isMetaKey(key) ||
         (rscRouteChanged && key === routeSlotId) ||
         (Object.hasOwn(current, key) === Object.hasOwn(base, key) &&
-          current[key] === base[key])),
+          Object.is(current[key], base[key]))),
   });
 }
