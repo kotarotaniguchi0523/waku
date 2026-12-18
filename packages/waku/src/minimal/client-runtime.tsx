@@ -6,7 +6,6 @@ import {
   startTransition,
   use,
   useCallback,
-  useEffect,
   useLayoutEffect,
   useState,
 } from 'react';
@@ -380,6 +379,24 @@ export function useRegisterRscReloadListener() {
   );
 }
 
+const publishEtags = (store: RootStore, elements: Promise<Elements>) => {
+  let target: RootStore | undefined = store;
+  void elements.then(
+    (resolved) => {
+      if (target) {
+        target.etags = collectEtags(resolved);
+      }
+    },
+    () => {},
+  );
+  return () => {
+    if (target) {
+      target.etags = {};
+      target = undefined;
+    }
+  };
+};
+
 /**
  * Client root. Seeds the initial elements, bridges the store to React state,
  * and provides the elements to `Slot` descendants.
@@ -448,14 +465,7 @@ export function Root({
       unregisterReload?.();
     };
   }, [initialElements, initialInput, store]);
-  useEffect(() => {
-    elements.then(
-      (resolved) => {
-        store.etags = collectEtags(resolved);
-      },
-      () => {},
-    );
-  }, [elements, store]);
+  useLayoutEffect(() => publishEtags(store, elements), [store, elements]);
   return (
     <RootStoreContext value={store}>
       <ElementsContext value={elements}>
