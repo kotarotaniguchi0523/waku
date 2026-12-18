@@ -1,0 +1,283 @@
+diff --git a/packages/waku/src/minimal/client-runtime.tsx b/packages/waku/src/minimal/client-runtime.tsx
+index 7294eb5..a5a4194 100644
+--- a/packages/waku/src/minimal/client-runtime.tsx
++++ b/packages/waku/src/minimal/client-runtime.tsx
+@@ -99,12 +99,12 @@ const requestRsc = (
+   rscParams: unknown,
+   temporaryReferences: ReturnType<typeof createTemporaryReferenceSet>,
+   signal: AbortSignal | undefined,
+-  getEtags: () => Etags | undefined,
++  getEtags: (() => Etags | undefined) | undefined,
+ ): Promise<Response> => {
+   const url = BASE_RSC_PATH + encodeRscPath(rscPath);
+   const createInit = (): RequestInit => ({
+     headers: {
+-      [ETAGS_HEADER]: serializeClientEtags(getEtags() ?? {}),
++      [ETAGS_HEADER]: serializeClientEtags(getEtags?.() ?? {}),
+     },
+     ...(signal ? { signal } : {}),
+   });
+@@ -209,20 +209,30 @@ const fetchRscElements = (
+     let epoch = 0;
+     const responsePromise = initial
+       ? initial.response
+-      : requestRsc(fetchFn, path, params, temporaryReferences, signal, () => {
+-          epoch = getEtagEpoch();
+-          return options.getEtags?.();
+-        });
++      : requestRsc(
++          fetchFn,
++          path,
++          params,
++          temporaryReferences,
++          signal,
++          import.meta.env?.DEV
++            ? () => {
++                epoch = getEtagEpoch();
++                return options.getEtags?.();
++              }
++            : options.getEtags,
++        );
+     const elements = decodeRsc(
+       responsePromise,
+       temporaryReferences,
+       debug?.debugChannel,
+     ).then(checkBuildId);
+-    return elements.then((data) =>
+-      type === 'call'
+-        ? { elements: adoptElements(data, epoch), value: data._value }
+-        : { elements: adoptElements(data, epoch) },
+-    );
++    return elements.then((data) => {
++      const elements = import.meta.env?.DEV
++        ? adoptElements(data, epoch)
++        : adoptElements(data);
++      return type === 'call' ? { elements, value: data._value } : { elements };
++    });
+   };
+   try {
+     for (const enhance of rscEnhancers) {
+@@ -244,7 +254,7 @@ export async function callServerRsc(serverFunctionId: string, args: unknown[]) {
+   const { elements: data, value } = await fetchRscElements(
+     rscPath,
+     args,
+-    { type: 'call', getEtags: rootStore?.getCommittedEtags },
++    { type: 'call', getEtags: rootStore?.committed?.getEtags },
+     rootStore?.rscEnhancers,
+   ).catch(reloadOnBuildIdMismatch);
+   if (Reflect.ownKeys(data).length) {
+@@ -407,11 +417,7 @@ export function Root({
+   );
+   const [elements, setElements] = useState(initialElements);
+   const [{ store, publish }] = useState(() => {
+-    let committed: { getEtags?: () => Etags } | undefined;
+     const store: RootStore = {
+-      get getCommittedEtags() {
+-        return committed?.getEtags;
+-      },
+       setElements: (update) => {
+         const results = new WeakMap<Promise<Elements>, Promise<Elements>>();
+         setElements((prev) => {
+@@ -428,8 +434,8 @@ export function Root({
+         fetchRsc(rscPath, rscParams, options, store),
+     };
+     const publish = (elements: Promise<Elements>) => {
+-      const source: { getEtags?: () => Etags } = {};
+-      committed = source;
++      const source: NonNullable<RootStore['committed']> = {};
++      store.committed = source;
+       elements.then(
+         (resolved) => {
+           source.getEtags = getEtagReader(resolved);
+@@ -437,7 +443,7 @@ export function Root({
+         () => {},
+       );
+       return () => {
+-        committed = undefined;
++        delete store.committed;
+       };
+     };
+     return { store, publish };
+diff --git a/packages/waku/src/minimal/client-utils/element-etags.ts b/packages/waku/src/minimal/client-utils/element-etags.ts
+index eea6f18..890d20f 100644
+--- a/packages/waku/src/minimal/client-utils/element-etags.ts
++++ b/packages/waku/src/minimal/client-utils/element-etags.ts
+@@ -8,7 +8,7 @@ import type { Etag, Etags } from '../../lib/utils-isomorphic/etags.js';
+ type Elements = Readonly<Record<string | symbol, unknown>>;
+ 
+ type SlotEtags = {
+-  epoch: number;
++  epoch?: number;
+   tags: Map<string | symbol, Etag>;
+   stale?: Set<string | symbol>;
+ };
+@@ -25,10 +25,13 @@ export function invalidateEtags(): void {
+ 
+ const slotEtagsByElements = new WeakMap<Elements, SlotEtags>();
+ 
+-const ensureSlotEtags = (elements: Elements, epoch = etagEpoch): SlotEtags => {
++const ensureSlotEtags = (elements: Elements): SlotEtags => {
+   let slotEtags = slotEtagsByElements.get(elements);
+   if (!slotEtags) {
+-    slotEtags = { epoch, tags: new Map() };
++    slotEtags = { tags: new Map() };
++    if (import.meta.env?.DEV) {
++      slotEtags.epoch = etagEpoch;
++    }
+     slotEtagsByElements.set(elements, slotEtags);
+   }
+   return slotEtags;
+@@ -43,9 +46,9 @@ export function isImmutableElement(
+ }
+ 
+ const readEtags = (slotEtags: SlotEtags): Etags => {
+-  const stale = slotEtags.stale;
++  const stale = import.meta.env?.DEV && slotEtags.stale;
+   return Object.fromEntries(
+-    stale?.size
++    stale && stale.size
+       ? [...slotEtags.tags].filter(([key]) => !stale.has(key))
+       : slotEtags.tags,
+   );
+@@ -55,15 +58,20 @@ export function getEtagReader(elements: Elements): () => Etags {
+   const slotEtags = slotEtagsByElements.get(elements);
+   let cached: Etags | undefined;
+   return () =>
+-    slotEtags?.epoch === etagEpoch ? (cached ??= readEtags(slotEtags)) : {};
++    slotEtags && (!import.meta.env?.DEV || slotEtags.epoch === etagEpoch)
++      ? (cached ??= readEtags(slotEtags))
++      : {};
+ }
+ 
+-export function adoptElements(data: Elements, epoch = etagEpoch): Elements {
++export function adoptElements(data: Elements, epoch?: number): Elements {
+   const elements = Object.fromEntries(
+     Object.entries(data).filter(([key]) => !key.startsWith('_')),
+   );
+   const etags = (data[ETAGS_ID] as Record<string, unknown> | undefined) ?? {};
+-  const slotEtags = ensureSlotEtags(elements, epoch);
++  const slotEtags = ensureSlotEtags(elements);
++  if (import.meta.env?.DEV && epoch !== undefined) {
++    slotEtags.epoch = epoch;
++  }
+   for (const [slotId, etag] of Object.entries(etags)) {
+     if (Object.hasOwn(elements, slotId) && isValidEtag(etag)) {
+       slotEtags.tags.set(slotId, etag);
+@@ -83,10 +91,15 @@ const copyElement = (
+   if (!sourceEtags || etag === undefined) {
+     const targetEtags = slotEtagsByElements.get(target);
+     targetEtags?.tags.delete(key);
+-    targetEtags?.stale?.delete(key);
++    if (import.meta.env?.DEV) {
++      targetEtags?.stale?.delete(key);
++    }
+   } else {
+     const targetEtags = ensureSlotEtags(target);
+     targetEtags.tags.set(key, etag);
++    if (!import.meta.env?.DEV) {
++      return;
++    }
+     if (sourceEtags.epoch !== etagEpoch || sourceEtags.stale?.has(key)) {
+       (targetEtags.stale ??= new Set()).add(key);
+     } else {
+diff --git a/packages/waku/src/minimal/client-utils/root-store.ts b/packages/waku/src/minimal/client-utils/root-store.ts
+index 2dee8b5..08872ec 100644
+--- a/packages/waku/src/minimal/client-utils/root-store.ts
++++ b/packages/waku/src/minimal/client-utils/root-store.ts
+@@ -42,7 +42,7 @@ export type FetchRsc = (
+ 
+ export type RootStore = {
+   setElements: SetElements;
+-  readonly getCommittedEtags?: (() => Etags) | undefined;
++  committed?: { getEtags?: () => Etags };
+   rscEnhancers: readonly RscEnhancer[];
+   fetchRsc: FetchRsc;
+ };
+diff --git a/packages/waku/tests/minimal-etags.test.tsx b/packages/waku/tests/minimal-etags.test.tsx
+index 7fd5fe2..9ff332e 100644
+--- a/packages/waku/tests/minimal-etags.test.tsx
++++ b/packages/waku/tests/minimal-etags.test.tsx
+@@ -141,7 +141,7 @@ describe('minimal per-slot cache-validator (carry + replay)', () => {
+     );
+     await flush();
+ 
+-    const cached = getDefaultRootStore()?.getCommittedEtags?.() ?? {};
++    const cached = getDefaultRootStore()?.committed?.getEtags?.() ?? {};
+     expect(cached.page).toBe('etag-foo');
+     expect(cached.bar).toBe('etag-bar');
+     expect(cached.static).toBe(1);
+@@ -181,7 +181,7 @@ describe('minimal per-slot cache-validator (carry + replay)', () => {
+       });
+       await flush();
+       expect(await current).toEqual({ page: 'new' });
+-      expect(getDefaultRootStore()?.getCommittedEtags?.()).toEqual({
++      expect(getDefaultRootStore()?.committed?.getEtags?.()).toEqual({
+         page: 'new',
+       });
+       await act(async () => {
+@@ -189,7 +189,7 @@ describe('minimal per-slot cache-validator (carry + replay)', () => {
+       });
+       await flush();
+       expect(await current).toEqual({ page: 'new' });
+-      const validators = getDefaultRootStore()!.getCommittedEtags!();
++      const validators = getDefaultRootStore()!.committed!.getEtags!();
+       expect(validators).toEqual({ page: 'new' });
+       const result = await buildElements(validators, {
+         page: { getEtag: async () => 'old', render: () => 'old' },
+diff --git a/packages/waku/tests/router-instant-elements.test.tsx b/packages/waku/tests/router-instant-elements.test.tsx
+index dc34837..9604d0a 100644
+--- a/packages/waku/tests/router-instant-elements.test.tsx
++++ b/packages/waku/tests/router-instant-elements.test.tsx
+@@ -765,7 +765,7 @@ describe('instant element settlement', () => {
+     });
+ 
+     expect(view.container.textContent).toBe('S1P2B');
+-    expect(getDefaultRootStore()?.getCommittedEtags?.()).toEqual({
++    expect(getDefaultRootStore()?.committed?.getEtags?.()).toEqual({
+       side: IMMUTABLE_ETAG,
+     });
+     view.unmount();
+@@ -885,7 +885,7 @@ describe('instant element settlement', () => {
+     });
+ 
+     expect(view.container.textContent).toBe('page,lazy');
+-    expect(getDefaultRootStore()?.getCommittedEtags?.()).toEqual({
++    expect(getDefaultRootStore()?.committed?.getEtags?.()).toEqual({
+       lazy: IMMUTABLE_ETAG,
+     });
+     await act(async () => {
+@@ -928,7 +928,7 @@ describe('instant element settlement', () => {
+     });
+ 
+     expect(view.container.textContent).toBe('pinnedafter');
+-    expect(getDefaultRootStore()?.getCommittedEtags?.()).toEqual({
++    expect(getDefaultRootStore()?.committed?.getEtags?.()).toEqual({
+       toString: 'pinned-v1',
+     });
+     view.unmount();
+diff --git a/packages/waku/tests/router-instant-etags.test.tsx b/packages/waku/tests/router-instant-etags.test.tsx
+index 6065835..c92a76c 100644
+--- a/packages/waku/tests/router-instant-etags.test.tsx
++++ b/packages/waku/tests/router-instant-etags.test.tsx
+@@ -133,7 +133,7 @@ describe('instant element etags', () => {
+     await flush();
+ 
+     expect(view.container.textContent).toBe('a');
+-    expect(getDefaultRootStore()?.getCommittedEtags?.()?.page).toBe(
++    expect(getDefaultRootStore()?.committed?.getEtags?.()?.page).toBe(
+       IMMUTABLE_ETAG,
+     );
+ 
+@@ -215,10 +215,10 @@ describe('instant element etags', () => {
+     });
+     await flush();
+ 
+-    expect(getDefaultRootStore()?.getCommittedEtags?.()?.widget).toBe(
++    expect(getDefaultRootStore()?.committed?.getEtags?.()?.widget).toBe(
+       'etag-widget',
+     );
+-    expect(getDefaultRootStore()?.getCommittedEtags?.()?.page).toBe(
++    expect(getDefaultRootStore()?.committed?.getEtags?.()?.page).toBe(
+       IMMUTABLE_ETAG,
+     );
+ 
