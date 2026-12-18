@@ -1,0 +1,151 @@
+diff --git a/packages/waku/src/minimal/client-runtime.tsx b/packages/waku/src/minimal/client-runtime.tsx
+index bcd4d75..7294eb5 100644
+--- a/packages/waku/src/minimal/client-runtime.tsx
++++ b/packages/waku/src/minimal/client-runtime.tsx
+@@ -406,8 +406,12 @@ export function Root({
+     getInitialRsc(...initialInput, rscEnhancers),
+   );
+   const [elements, setElements] = useState(initialElements);
+-  const [store] = useState(() => {
++  const [{ store, publish }] = useState(() => {
++    let committed: { getEtags?: () => Etags } | undefined;
+     const store: RootStore = {
++      get getCommittedEtags() {
++        return committed?.getEtags;
++      },
+       setElements: (update) => {
+         const results = new WeakMap<Promise<Elements>, Promise<Elements>>();
+         setElements((prev) => {
+@@ -423,7 +427,20 @@ export function Root({
+       fetchRsc: (rscPath, rscParams, options) =>
+         fetchRsc(rscPath, rscParams, options, store),
+     };
+-    return store;
++    const publish = (elements: Promise<Elements>) => {
++      const source: { getEtags?: () => Etags } = {};
++      committed = source;
++      elements.then(
++        (resolved) => {
++          source.getEtags = getEtagReader(resolved);
++        },
++        () => {},
++      );
++      return () => {
++        committed = undefined;
++      };
++    };
++    return { store, publish };
+   });
+   useLayoutEffect(() => {
+     releaseInitialRscEntry(...initialInput, initialElements);
+@@ -445,21 +462,7 @@ export function Root({
+       unregisterReload?.();
+     };
+   }, [initialElements, initialInput, store]);
+-  useLayoutEffect(() => {
+-    let active = true;
+-    elements.then(
+-      (resolved) => {
+-        if (active) {
+-          store.getCommittedEtags = getEtagReader(resolved);
+-        }
+-      },
+-      () => {},
+-    );
+-    return () => {
+-      active = false;
+-      delete store.getCommittedEtags;
+-    };
+-  }, [elements, store]);
++  useLayoutEffect(() => publish(elements), [elements, publish]);
+   return (
+     <RootStoreContext value={store}>
+       <ElementsContext value={elements}>
+diff --git a/packages/waku/src/minimal/client-utils/root-store.ts b/packages/waku/src/minimal/client-utils/root-store.ts
+index 0ff84da..2dee8b5 100644
+--- a/packages/waku/src/minimal/client-utils/root-store.ts
++++ b/packages/waku/src/minimal/client-utils/root-store.ts
+@@ -42,7 +42,7 @@ export type FetchRsc = (
+ 
+ export type RootStore = {
+   setElements: SetElements;
+-  getCommittedEtags?: () => Etags;
++  readonly getCommittedEtags?: (() => Etags) | undefined;
+   rscEnhancers: readonly RscEnhancer[];
+   fetchRsc: FetchRsc;
+ };
+diff --git a/packages/waku/tests/minimal-etag-publication.test.tsx b/packages/waku/tests/minimal-etag-publication.test.tsx
+index 6e95a05..0ccdfba 100644
+--- a/packages/waku/tests/minimal-etag-publication.test.tsx
++++ b/packages/waku/tests/minimal-etag-publication.test.tsx
+@@ -209,6 +209,70 @@ it('does not publish a pending record after its replacement in Strict Mode', asy
+   }
+ });
+ 
++it('does not add validators to an action started before the record resolved', async () => {
++  let merge!: ReturnType<typeof useMergeElements_UNSTABLE>;
++  const Probe = () => {
++    merge = useMergeElements_UNSTABLE();
++    return null;
++  };
++  const view = await mount(
++    <Root>
++      <Probe />
++    </Root>,
++  );
++  const next = deferred<ReturnType<typeof adoptElements>>();
++  const encoding = deferred<string>();
++  try {
++    await act(async () => {
++      void merge(next.promise, (_prev, incoming) => incoming);
++    });
++    testHoisted.encode = encoding.promise;
++    const pending = action();
++    await act(async () => {
++      next.resolve(tags('new'));
++    });
++    encoding.resolve('');
++    expect(await pending).toEqual({});
++    expect(await action()).toEqual({ page: 'new' });
++  } finally {
++    await view.unmount();
++  }
++});
++
++it('ignores a detached record resolving while its replacement is pending', async () => {
++  let merge!: ReturnType<typeof useMergeElements_UNSTABLE>;
++  const Probe = () => {
++    merge = useMergeElements_UNSTABLE();
++    return null;
++  };
++  const view = await mount(
++    <StrictMode>
++      <Root>
++        <Probe />
++      </Root>
++    </StrictMode>,
++  );
++  const a = deferred<ReturnType<typeof adoptElements>>();
++  const b = deferred<ReturnType<typeof adoptElements>>();
++  try {
++    for (const next of [a, b]) {
++      await act(async () => {
++        void merge(next.promise, (_prev, incoming) => incoming);
++      });
++    }
++    await act(async () => {
++      a.resolve(tags('stale'));
++    });
++    expect(await action()).toEqual({});
++    await act(async () => {
++      b.resolve(tags('current'));
++    });
++    expect(await action()).toEqual({ page: 'current' });
++  } finally {
++    await view.unmount();
++  }
++});
++
+ it('does not retarget the default Root when a non-default Root changes', async () => {
+   let merge!: ReturnType<typeof useMergeElements_UNSTABLE>;
+   const First = () => {

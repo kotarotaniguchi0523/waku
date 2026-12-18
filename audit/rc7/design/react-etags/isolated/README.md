@@ -1,0 +1,9 @@
+# Isolate settlement by layout setup
+
+Apply ../reader/reader.patch then isolated.patch on 6378ad0. Audit only. Each layout setup creates a private source. Only setup and cleanup select or withdraw it. Each Promise reaction writes its own source, so arbitrary settlement order cannot redirect publication. React runs cleanup before the next setup for this effect. The getter returns the reader at action start, including undefined while pending. Dispatch still checks invalidation. A request already started keeps its original selection. No render-time writes, new suspension, subscriptions or registry changes.
+
+Tradeoff vs active flag: one source object per layout setup, a getter, and late settlements still create unused readers. Repeated setup with one unresolved Promise can retain callbacks until settlement. A child layout action can still see no validators. This does not prevent stale full responses, resolve HMR notification gaps or implement request cancellation.
+
+Node 24.24.0, React DOM happy-dom, mocked Flight and transport. 1625/1625 Vitest, 14 publication tests x five runs, weak-thenable development and production probes, Waku tests tsc build, changed-file lint and format passed. No browser or heap measurements. Replacing the isolated write with a write to the current committed object failed two tests (late settlement before and after replacement resolution). Looking up the reader at send failed two tests (pending at invocation, commit during enhancer delay).
+
+Run tla publication.ts with tla 0.0.21. 1587 generated, 452 distinct states, empty queue. Set writeShared or lateRead to true separately to violate publication or dispatch respectively. Three layout setups, single outstanding action, readiness and in-flight invalidation only. Models abstract away React, rejected reactions (no write), payload and cross-root behavior. Shared mutant writes even after cleanup. Runtime mutant instead writes only if a replacement exists.
