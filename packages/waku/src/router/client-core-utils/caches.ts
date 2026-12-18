@@ -44,15 +44,21 @@ export function createRscParams(query: string): URLSearchParams {
 }
 
 const createStaticRoutes = () => {
-  const paths = new Set<string>();
+  let paths: Set<string> | undefined = new Set();
   const learnStaticFromElements = (elements: Elements): void => {
     const route = getRouteFromElements(elements);
     if (route && isStaticFromElements(elements)) {
-      paths.add(route.path);
+      paths?.add(route.path);
     }
   };
 
-  return { paths, learnStaticFromElements };
+  return {
+    has: (path: string) => paths?.has(path) ?? false,
+    learnStaticFromElements,
+    dispose: () => {
+      paths = undefined;
+    },
+  };
 };
 
 const createRouterCache = (fetchRsc: FetchRsc) => {
@@ -73,8 +79,7 @@ const createRouterCache = (fetchRsc: FetchRsc) => {
     manager.getElements(encodeRequestedRoutePath(route.path));
 
   const canReuseStaticRoute = (route: RouteProps, elements: Elements) =>
-    staticRoutes.paths.has(route.path) &&
-    getRouteSlotId(route.path) in elements;
+    staticRoutes.has(route.path) && getRouteSlotId(route.path) in elements;
 
   return {
     fetchRsc: fetchRouteElements,
@@ -157,7 +162,7 @@ const createRouterCache = (fetchRsc: FetchRsc) => {
         opts,
       );
     },
-    // A pending reload keeps the writer for the paths it started with.
+    // Pending reloads must keep their original writer after clearCaches.
     get learnStaticFromElements() {
       return staticRoutes.learnStaticFromElements;
     },
@@ -179,6 +184,7 @@ const createRouterCache = (fetchRsc: FetchRsc) => {
     clearCaches: (): void => {
       manager.clear();
       clearInFlight();
+      staticRoutes.dispose();
       staticRoutes = createStaticRoutes();
     },
   };
