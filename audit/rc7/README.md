@@ -40,3 +40,21 @@ mutator --include src/router/client-core-utils/merge-patch.ts --include src/lib/
 ```
 
 Baseline 54/55 killed (98.18%). The surviving conditional removed the own-key presence check; a regression test now distinguishes missing keys from own undefined values in both directions. Rerun: 55/55 killed, zero gaps or warnings. Scope is two source files and two test suites, not the entire repository. No production changes. Model test is sequential and does not exercise late settlement after clear or TTL/eviction.
+
+## Pass 5: path, prefetch and slice tests
+
+Mutator 0.5.9, same flags as pass 4 except no kill matrix, time budget 120 seconds.
+Source includes: `src/router/client-core-utils/prefetch-cache.ts`, `src/router/isomorphic-utils/path-spec.ts`, `src/router/client-core-utils/slice-cache.ts`.
+Vitest include list: prefetch-cache.test.ts, match-route-params.test.ts, path.test.ts, router-protocol.test.tsx, create-pages.test.ts, router-client.test.tsx, adapter-cloudflare.test.ts (under tests/).
+
+Initial result: 470 candidates; 299 killed, 28 survived, 14 no coverage, 2 timeouts, 141 pending. Reported score 87.76%; incomplete run.
+Added tests for anonymous parameters, repeated separators, own property descriptors, exact TTL boundary, eviction/replacement rejection, expiry policy, lazy slice registration and stale merges.
+Targeted reruns with `--only`: 15/15 previously survived and 11/11 previously not reached killed. These are selected mutants, not a new overall score. Remaining candidates need review; no equivalent mutants accepted.
+
+Slice MBT:
+
+```sh
+npx tear test slice.tear.ts --seeds 2510..2512 --runs 40 --max-steps 24 --concurrency 1 --schedule random --keep-going --quiet-runs 40 --json
+```
+
+120/120 trials, 2880 steps. Checks request deduplication, replacement, stale success, and delivery to each caller against a reference model. Single slice ID, sequential actions with outstanding requests, success settlements only.
