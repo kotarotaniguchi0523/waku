@@ -1,0 +1,77 @@
+provenance: exit 0
+Model checking completed. No error has been found.
+1335 states generated, 209 distinct states found, 0 states left on queue.
+provenance-restamp: exit 12
+Error: Invariant epochSafe is violated.
+17 states generated, 11 distinct states found, 7 states left on queue.
+provenance-drop-history: exit 12
+Error: Invariant preservesHistoricalMarker is violated.
+3 states generated, 3 distinct states found, 1 states left on queue.
+transport: exit 0
+Model checking completed. No error has been found.
+38 states generated, 32 distinct states found, 0 states left on queue.
+transport-no-header-check: exit 12
+Error: Invariant headerWasValidAtSend is violated.
+12 states generated, 11 distinct states found, 5 states left on queue.
+transport-restamp: exit 12
+Error: Invariant advertisedOriginValid is violated.
+24 states generated, 22 distinct states found, 9 states left on queue.
+transport-raw-replay: exit 12
+Error: Invariant advertisedOriginValid is violated.
+22 states generated, 20 distinct states found, 8 states left on queue.
+transport-initial-restamp: exit 12
+Error: Invariant advertisedOriginValid is violated.
+9 states generated, 9 distinct states found, 5 states left on queue.
+reload-batch: exit 0
+Model checking completed. No error has been found.
+9 states generated, 9 distinct states found, 0 states left on queue.
+reload-per-listener: exit 12
+Error: Invariant invalidatesEvenWithoutRoot is violated.
+5 states generated, 5 distinct states found, 2 states left on queue.
+reload-per-listener-two-roots: exit 12
+Error: Invariant allFreshRequestsReusable is violated.
+9 states generated, 9 distinct states found, 1 states left on queue.
+snapshot: exit 0
+Model checking completed. No error has been found.
+596 states generated, 199 distinct states found, 0 states left on queue.
+snapshot-stale: exit 12
+Error: Invariant exactReuseA is violated.
+44 states generated, 34 distinct states found, 25 states left on queue.
+router-reload: exit 12
+Error: Invariant reloadStartsCurrentRequest is violated.
+6 states generated, 4 distinct states found, 0 states left on queue.
+router-reload-guard: exit 0
+Model checking completed. No error has been found.
+14 states generated, 8 distinct states found, 0 states left on queue.
+static-learning: exit 12
+Error: Invariant onlyCurrentStaticKnowledge is violated.
+9 states generated, 9 distinct states found, 4 states left on queue.
+static-learning-guard: exit 0
+Model checking completed. No error has been found.
+29 states generated, 18 distinct states found, 0 states left on queue.
+action-target: exit 0
+Model checking completed. No error has been found.
+163 states generated, 36 distinct states found, 0 states left on queue.
+action-retarget: exit 12
+Error: Invariant targetCapturedAtCall is violated.
+44 states generated, 27 distinct states found, 16 states left on queue.
+(* created new "/tmp/tmp.S1lBdvwJ8l/proofs/EpochContract.tlaps/EpochContract.thy" *)
+(* fingerprints written in "/tmp/tmp.S1lBdvwJ8l/proofs/EpochContract.tlaps/fingerprints" *)
+File "./EpochContract.tla", line 1, character 1 to line 27, character 4:
+[INFO]: All 5 obligations proved.
+(* created new "/tmp/tmp.S1lBdvwJ8l/proofs/Snapshot.tlaps/Snapshot.thy" *)
+(* fingerprints written in "/tmp/tmp.S1lBdvwJ8l/proofs/Snapshot.tlaps/fingerprints" *)
+File "./Snapshot.tla", line 1, character 1 to line 21, character 4:
+[INFO]: All 3 obligations proved.
+server-policy: exit 0
+Model checking completed. No error has been found.
+66 states generated, 27 distinct states found, 0 states left on queue.
+server-unfiltered: exit 12
+Error: Invariant bothSafe is violated.
+7 states generated, 6 distinct states found, 3 states left on queue.
+notification-gap: exit 0
+Model checking completed. No error has been found.
+262 states generated, 94 distinct states found, 0 states left on queue.
+notification-client-only: exit 12
+Error: Invariant clientOnlySufficient is violated.
+8 states generated, 7 distinct states found, 4 states left on queue.
