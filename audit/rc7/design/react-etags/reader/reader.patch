@@ -1,0 +1,1158 @@
+diff --git a/packages/waku/src/lib/vite-entries/entry.browser.tsx b/packages/waku/src/lib/vite-entries/entry.browser.tsx
+index fda6f74..8fd9413 100644
+--- a/packages/waku/src/lib/vite-entries/entry.browser.tsx
++++ b/packages/waku/src/lib/vite-entries/entry.browser.tsx
+@@ -1,13 +1,13 @@
+ import { setServerCallback } from '@vitejs/plugin-rsc/browser';
+ // Layering rule: src/lib must not import src modules outside src/lib.
+ // Exception: bootstrap must share Minimal's server function runtime.
+-import { callServerRsc } from '../../minimal/client-runtime.js';
++import { callServerRsc, reloadRsc } from '../../minimal/client-runtime.js';
+ setServerCallback(callServerRsc);
+ 
+ if (import.meta.hot) {
+   import.meta.hot.on('rsc:update', (e) => {
+     console.log('[rsc:update]', e);
+-    globalThis.__WAKU_RSC_RELOAD_LISTENERS__?.forEach((l) => l());
++    reloadRsc();
+   });
+ }
+ 
+diff --git a/packages/waku/src/minimal/client-runtime.tsx b/packages/waku/src/minimal/client-runtime.tsx
+index 202f78e..bcd4d75 100644
+--- a/packages/waku/src/minimal/client-runtime.tsx
++++ b/packages/waku/src/minimal/client-runtime.tsx
+@@ -6,7 +6,6 @@ import {
+   startTransition,
+   use,
+   useCallback,
+-  useEffect,
+   useLayoutEffect,
+   useState,
+ } from 'react';
+@@ -26,8 +25,9 @@ import {
+ import { CancelRenderBoundary } from './client-utils/cancel-render.js';
+ import {
+   adoptElements,
+-  collectEtags,
+   combineElements,
++  getEtagEpoch,
++  getEtagReader,
+   isImmutableElement,
+ } from './client-utils/element-etags.js';
+ import {
+@@ -54,6 +54,7 @@ import type { RegisterRscReloadListener } from './client-utils/rsc-reload.js';
+ export { hasRenderCancellationDigest } from '../lib/utils-isomorphic/render-cancellation.js';
+ export { formatRscUrl } from '../lib/utils-isomorphic/rsc-path.js';
+ export { combineElements, isImmutableElement };
++export { reloadRsc } from './client-utils/rsc-reload.js';
+ 
+ const { createFromFetch, encodeReply, createTemporaryReferenceSet } =
+   RSDWClient;
+@@ -88,7 +89,7 @@ const mergeElementsPromise = (
+ type FetchRscElementsOptions = {
+   type?: 'rsc' | 'call';
+   signal?: AbortSignal;
+-  etags?: Etags;
++  getEtags?: (() => Etags) | undefined;
+   initial?: NonNullable<ReturnType<typeof consumeInitialRscEntry>>;
+ };
+ 
+@@ -98,25 +99,23 @@ const requestRsc = (
+   rscParams: unknown,
+   temporaryReferences: ReturnType<typeof createTemporaryReferenceSet>,
+   signal: AbortSignal | undefined,
+-  etags?: Etags,
++  getEtags: () => Etags | undefined,
+ ): Promise<Response> => {
+   const url = BASE_RSC_PATH + encodeRscPath(rscPath);
+-  const init: RequestInit = {
++  const createInit = (): RequestInit => ({
+     headers: {
+-      [ETAGS_HEADER]: serializeClientEtags(etags ?? {}),
++      [ETAGS_HEADER]: serializeClientEtags(getEtags() ?? {}),
+     },
+-  };
+-  if (signal) {
+-    init.signal = signal;
+-  }
++    ...(signal ? { signal } : {}),
++  });
+   if (rscParams === undefined) {
+-    return fetchFn(url, init);
++    return fetchFn(url, createInit());
+   }
+   if (rscParams instanceof URLSearchParams) {
+-    return fetchFn(url + '?' + rscParams, init);
++    return fetchFn(url + '?' + rscParams, createInit());
+   }
+   return encodeReply(rscParams, { temporaryReferences }).then((body) =>
+-    fetchFn(url, { ...init, method: 'POST', body }),
++    fetchFn(url, { ...createInit(), method: 'POST', body }),
+   );
+ };
+ 
+@@ -207,16 +206,13 @@ const fetchRscElements = (
+         : undefined;
+     const fetchFn = debug?.fetchFn || transport;
+     const temporaryReferences = createTemporaryReferenceSet();
++    let epoch = 0;
+     const responsePromise = initial
+       ? initial.response
+-      : requestRsc(
+-          fetchFn,
+-          path,
+-          params,
+-          temporaryReferences,
+-          signal,
+-          options.etags,
+-        );
++      : requestRsc(fetchFn, path, params, temporaryReferences, signal, () => {
++          epoch = getEtagEpoch();
++          return options.getEtags?.();
++        });
+     const elements = decodeRsc(
+       responsePromise,
+       temporaryReferences,
+@@ -224,8 +220,8 @@ const fetchRscElements = (
+     ).then(checkBuildId);
+     return elements.then((data) =>
+       type === 'call'
+-        ? { elements: adoptElements(data), value: data._value }
+-        : { elements: adoptElements(data) },
++        ? { elements: adoptElements(data, epoch), value: data._value }
++        : { elements: adoptElements(data, epoch) },
+     );
+   };
+   try {
+@@ -248,7 +244,7 @@ export async function callServerRsc(serverFunctionId: string, args: unknown[]) {
+   const { elements: data, value } = await fetchRscElements(
+     rscPath,
+     args,
+-    { type: 'call', etags: rootStore?.etags ?? {} },
++    { type: 'call', getEtags: rootStore?.getCommittedEtags },
+     rootStore?.rscEnhancers,
+   ).catch(reloadOnBuildIdMismatch);
+   if (Reflect.ownKeys(data).length) {
+@@ -271,16 +267,18 @@ const fetchRsc = (
+   rscParams: unknown,
+   options: FetchRscOptions | undefined,
+   store: RootStore | undefined,
+-): Promise<Elements> =>
+-  fetchRscElements(
++): Promise<Elements> => {
++  const base = options?.unstable_base;
++  return fetchRscElements(
+     rscPath,
+     rscParams,
+     {
+-      etags: collectEtags(options?.unstable_base ?? {}),
++      getEtags: base ? getEtagReader(base) : undefined,
+       ...(options?.signal ? { signal: options.signal } : {}),
+     },
+     store?.rscEnhancers,
+   ).then(({ elements }) => elements);
++};
+ 
+ const getInitialRsc = (
+   rscPath: string,
+@@ -295,7 +293,7 @@ const getInitialRsc = (
+       return fetchRscElements(
+         rscPath,
+         rscParams,
+-        initial ? { initial } : { etags: {} },
++        initial ? { initial } : {},
+         initial ? EMPTY_RSC_ENHANCERS : rscEnhancers,
+       ).then(({ elements }) => elements, reloadOnBuildIdMismatch);
+     },
+@@ -421,7 +419,6 @@ export function Root({
+           return next;
+         });
+       },
+-      etags: {},
+       rscEnhancers: [...rscEnhancers],
+       fetchRsc: (rscPath, rscParams, options) =>
+         fetchRsc(rscPath, rscParams, options, store),
+@@ -448,18 +445,19 @@ export function Root({
+       unregisterReload?.();
+     };
+   }, [initialElements, initialInput, store]);
+-  useEffect(() => {
++  useLayoutEffect(() => {
+     let active = true;
+     elements.then(
+       (resolved) => {
+         if (active) {
+-          store.etags = collectEtags(resolved);
++          store.getCommittedEtags = getEtagReader(resolved);
+         }
+       },
+       () => {},
+     );
+     return () => {
+       active = false;
++      delete store.getCommittedEtags;
+     };
+   }, [elements, store]);
+   return (
+diff --git a/packages/waku/src/minimal/client-utils/element-etags.ts b/packages/waku/src/minimal/client-utils/element-etags.ts
+index 5177479..eea6f18 100644
+--- a/packages/waku/src/minimal/client-utils/element-etags.ts
++++ b/packages/waku/src/minimal/client-utils/element-etags.ts
+@@ -7,14 +7,28 @@ import type { Etag, Etags } from '../../lib/utils-isomorphic/etags.js';
+ 
+ type Elements = Readonly<Record<string | symbol, unknown>>;
+ 
+-type SlotEtags = Map<string | symbol, Etag>;
++type SlotEtags = {
++  epoch: number;
++  tags: Map<string | symbol, Etag>;
++  stale?: Set<string | symbol>;
++};
++
++let etagEpoch = 0;
++
++export function getEtagEpoch(): number {
++  return etagEpoch;
++}
++
++export function invalidateEtags(): void {
++  ++etagEpoch;
++}
+ 
+ const slotEtagsByElements = new WeakMap<Elements, SlotEtags>();
+ 
+-const ensureSlotEtags = (elements: Elements): SlotEtags => {
++const ensureSlotEtags = (elements: Elements, epoch = etagEpoch): SlotEtags => {
+   let slotEtags = slotEtagsByElements.get(elements);
+   if (!slotEtags) {
+-    slotEtags = new Map();
++    slotEtags = { epoch, tags: new Map() };
+     slotEtagsByElements.set(elements, slotEtags);
+   }
+   return slotEtags;
+@@ -25,22 +39,34 @@ export function isImmutableElement(
+   elements: Elements,
+   slotId: string,
+ ): boolean {
+-  return slotEtagsByElements.get(elements)?.get(slotId) === IMMUTABLE_ETAG;
++  return slotEtagsByElements.get(elements)?.tags.get(slotId) === IMMUTABLE_ETAG;
+ }
+ 
+-export function collectEtags(elements: Elements): Etags {
+-  return Object.fromEntries(slotEtagsByElements.get(elements) ?? []);
++const readEtags = (slotEtags: SlotEtags): Etags => {
++  const stale = slotEtags.stale;
++  return Object.fromEntries(
++    stale?.size
++      ? [...slotEtags.tags].filter(([key]) => !stale.has(key))
++      : slotEtags.tags,
++  );
++};
++
++export function getEtagReader(elements: Elements): () => Etags {
++  const slotEtags = slotEtagsByElements.get(elements);
++  let cached: Etags | undefined;
++  return () =>
++    slotEtags?.epoch === etagEpoch ? (cached ??= readEtags(slotEtags)) : {};
+ }
+ 
+-export function adoptElements(data: Elements): Elements {
++export function adoptElements(data: Elements, epoch = etagEpoch): Elements {
+   const elements = Object.fromEntries(
+     Object.entries(data).filter(([key]) => !key.startsWith('_')),
+   );
+   const etags = (data[ETAGS_ID] as Record<string, unknown> | undefined) ?? {};
+-  const slotEtags = ensureSlotEtags(elements);
++  const slotEtags = ensureSlotEtags(elements, epoch);
+   for (const [slotId, etag] of Object.entries(etags)) {
+     if (Object.hasOwn(elements, slotId) && isValidEtag(etag)) {
+-      slotEtags.set(slotId, etag);
++      slotEtags.tags.set(slotId, etag);
+     }
+   }
+   return elements;
+@@ -52,11 +78,20 @@ const copyElement = (
+   key: string | symbol,
+ ): void => {
+   target[key] = source[key];
+-  const etag = slotEtagsByElements.get(source)?.get(key);
+-  if (etag === undefined) {
+-    slotEtagsByElements.get(target)?.delete(key);
++  const sourceEtags = slotEtagsByElements.get(source);
++  const etag = sourceEtags?.tags.get(key);
++  if (!sourceEtags || etag === undefined) {
++    const targetEtags = slotEtagsByElements.get(target);
++    targetEtags?.tags.delete(key);
++    targetEtags?.stale?.delete(key);
+   } else {
+-    ensureSlotEtags(target).set(key, etag);
++    const targetEtags = ensureSlotEtags(target);
++    targetEtags.tags.set(key, etag);
++    if (sourceEtags.epoch !== etagEpoch || sourceEtags.stale?.has(key)) {
++      (targetEtags.stale ??= new Set()).add(key);
++    } else {
++      targetEtags.stale?.delete(key);
++    }
+   }
+ };
+ 
+diff --git a/packages/waku/src/minimal/client-utils/root-store.ts b/packages/waku/src/minimal/client-utils/root-store.ts
+index 906294c..0ff84da 100644
+--- a/packages/waku/src/minimal/client-utils/root-store.ts
++++ b/packages/waku/src/minimal/client-utils/root-store.ts
+@@ -42,7 +42,7 @@ export type FetchRsc = (
+ 
+ export type RootStore = {
+   setElements: SetElements;
+-  etags: Etags;
++  getCommittedEtags?: () => Etags;
+   rscEnhancers: readonly RscEnhancer[];
+   fetchRsc: FetchRsc;
+ };
+@@ -53,12 +53,6 @@ export function getDefaultRootStore(): RootStore | undefined {
+   return mountedRootStores.at(-1);
+ }
+ 
+-export function clearRootCachedEtags(): void {
+-  mountedRootStores.forEach((store) => {
+-    store.etags = {};
+-  });
+-}
+-
+ export function registerRootStore(store: RootStore) {
+   mountedRootStores.push(store);
+   return () => {
+diff --git a/packages/waku/src/minimal/client-utils/rsc-reload.ts b/packages/waku/src/minimal/client-utils/rsc-reload.ts
+index 674553b..7ef4866 100644
+--- a/packages/waku/src/minimal/client-utils/rsc-reload.ts
++++ b/packages/waku/src/minimal/client-utils/rsc-reload.ts
+@@ -1,5 +1,6 @@
++import { invalidateEtags } from './element-etags.js';
+ import { clearInitialRscEntries } from './initial-rsc-store.js';
+-import { clearRootCachedEtags, getDefaultRootStore } from './root-store.js';
++import { getDefaultRootStore } from './root-store.js';
+ import type { RootStore } from './root-store.js';
+ 
+ type Unregister = () => void;
+@@ -40,11 +41,27 @@ const activateDefaultRscReloadListener = (): void => {
+   globalThis.__WAKU_REFETCH_RSC__ = reload?.replacement ?? reload?.fallback;
+ };
+ 
++let dispatching = false;
++
++export function reloadRsc(): void {
++  invalidateEtags();
++  clearInitialRscEntries();
++  const previous = dispatching;
++  dispatching = true;
++  try {
++    globalThis.__WAKU_RSC_RELOAD_LISTENERS__?.forEach((listener) => listener());
++  } finally {
++    dispatching = previous;
++  }
++}
++
+ const createRscReloadListener =
+   (listener: () => void): Unregister =>
+   () => {
+-    clearRootCachedEtags();
+-    clearInitialRscEntries();
++    if (!dispatching) {
++      invalidateEtags();
++      clearInitialRscEntries();
++    }
+     listener();
+   };
+ 
+diff --git a/packages/waku/tests/minimal-client.test.tsx b/packages/waku/tests/minimal-client.test.tsx
+index 6e87004..daa722b 100644
+--- a/packages/waku/tests/minimal-client.test.tsx
++++ b/packages/waku/tests/minimal-client.test.tsx
+@@ -21,7 +21,7 @@ import {
+   test,
+   vi,
+ } from 'vitest';
+-import { ETAGS_ID } from '../src/lib/utils-isomorphic/etags.js';
++import { ETAGS_HEADER, ETAGS_ID } from '../src/lib/utils-isomorphic/etags.js';
+ import {
+   callServerRsc,
+   createBuildIdMismatchForTest,
+@@ -30,11 +30,7 @@ import {
+   clearInitialRscEntries,
+   getInitialRscEntry,
+ } from '../src/minimal/client-utils/initial-rsc-store.js';
+-import {
+-  clearRootCachedEtags,
+-  getDefaultRootStore,
+-  registerRootStore,
+-} from '../src/minimal/client-utils/root-store.js';
++import { registerRootStore } from '../src/minimal/client-utils/root-store.js';
+ import {
+   Children_UNSTABLE as Children,
+   Root_UNSTABLE as Root,
+@@ -718,7 +714,15 @@ describe('minimal/client server actions', () => {
+ 
+     expect(value).toBe('result');
+     expect(container.textContent).toBe('B');
+-    expect(getDefaultRootStore()?.etags).toEqual({ App: 'v' });
++    const request = vi.fn<typeof fetch>(async () => new Response('{}'));
++    vi.stubGlobal('fetch', request);
++    mocks.createFromFetch.mockResolvedValueOnce({ _value: 'again' });
++    await act(async () => {
++      await callServerRsc('actions#do', []);
++    });
++    expect(
++      new Headers(request.mock.lastCall![1]?.headers).get(ETAGS_HEADER),
++    ).toBe('{"App":"v"}');
+ 
+     act(() => root.unmount());
+   });
+@@ -772,7 +776,6 @@ describe('minimal/client server actions', () => {
+     const secondSetElements = vi.fn();
+     const unregisterFirst = registerRootStore({
+       setElements: firstSetElements,
+-      etags: { App: 'first' },
+       rscEnhancers: [],
+       fetchRsc: vi.fn(),
+     });
+@@ -780,7 +783,6 @@ describe('minimal/client server actions', () => {
+     const action = callServerRsc('actions#do', []);
+     const unregisterSecond = registerRootStore({
+       setElements: secondSetElements,
+-      etags: { App: 'second' },
+       rscEnhancers: [],
+       fetchRsc: vi.fn(),
+     });
+@@ -808,7 +810,6 @@ describe('minimal/client server actions', () => {
+     const secondSetElements = vi.fn();
+     const unregisterFirst = registerRootStore({
+       setElements: firstSetElements,
+-      etags: { App: 'first' },
+       rscEnhancers: [],
+       fetchRsc: vi.fn(),
+     });
+@@ -817,7 +818,6 @@ describe('minimal/client server actions', () => {
+     unregisterFirst();
+     const unregisterSecond = registerRootStore({
+       setElements: secondSetElements,
+-      etags: { App: 'second' },
+       rscEnhancers: [],
+       fetchRsc: vi.fn(),
+     });
+@@ -832,32 +832,6 @@ describe('minimal/client server actions', () => {
+     }
+   });
+ 
+-  test('HMR clears cached etags from every mounted Root', () => {
+-    const first = {
+-      setElements: vi.fn(),
+-      etags: { App: 'first' },
+-      rscEnhancers: [],
+-      fetchRsc: vi.fn(),
+-    };
+-    const second = {
+-      setElements: vi.fn(),
+-      etags: { App: 'second' },
+-      rscEnhancers: [],
+-      fetchRsc: vi.fn(),
+-    };
+-    const unregisterFirst = registerRootStore(first);
+-    const unregisterSecond = registerRootStore(second);
+-
+-    try {
+-      clearRootCachedEtags();
+-      expect(first.etags).toEqual({});
+-      expect(second.etags).toEqual({});
+-    } finally {
+-      unregisterSecond();
+-      unregisterFirst();
+-    }
+-  });
+-
+   test('a descendant mount effect can call a server action', async () => {
+     mocks.createFromFetch
+       .mockResolvedValueOnce({ _value: null })
+diff --git a/packages/waku/tests/minimal-etags.test.tsx b/packages/waku/tests/minimal-etags.test.tsx
+index 2eec26c..7fd5fe2 100644
+--- a/packages/waku/tests/minimal-etags.test.tsx
++++ b/packages/waku/tests/minimal-etags.test.tsx
+@@ -22,7 +22,7 @@ import {
+ } from '../src/lib/utils-isomorphic/etags.js';
+ import {
+   adoptElements,
+-  collectEtags,
++  getEtagReader,
+ } from '../src/minimal/client-utils/element-etags.js';
+ import { clearInitialRscEntries } from '../src/minimal/client-utils/initial-rsc-store.js';
+ import { getDefaultRootStore } from '../src/minimal/client-utils/root-store.js';
+@@ -141,7 +141,7 @@ describe('minimal per-slot cache-validator (carry + replay)', () => {
+     );
+     await flush();
+ 
+-    const cached = getDefaultRootStore()?.etags ?? {};
++    const cached = getDefaultRootStore()?.getCommittedEtags?.() ?? {};
+     expect(cached.page).toBe('etag-foo');
+     expect(cached.bar).toBe('etag-bar');
+     expect(cached.static).toBe(1);
+@@ -181,13 +181,15 @@ describe('minimal per-slot cache-validator (carry + replay)', () => {
+       });
+       await flush();
+       expect(await current).toEqual({ page: 'new' });
+-      expect(getDefaultRootStore()?.etags).toEqual({ page: 'new' });
++      expect(getDefaultRootStore()?.getCommittedEtags?.()).toEqual({
++        page: 'new',
++      });
+       await act(async () => {
+         resolveOld(adoptElements({ page: 'old', [ETAGS_ID]: { page: 'old' } }));
+       });
+       await flush();
+       expect(await current).toEqual({ page: 'new' });
+-      const validators = getDefaultRootStore()!.etags;
++      const validators = getDefaultRootStore()!.getCommittedEtags!();
+       expect(validators).toEqual({ page: 'new' });
+       const result = await buildElements(validators, {
+         page: { getEtag: async () => 'old', render: () => 'old' },
+@@ -295,7 +297,7 @@ describe('minimal per-slot cache-validator (carry + replay)', () => {
+       filter: () => false,
+     });
+ 
+-    expect(collectEtags(kept)).toEqual({ content: 'v1' });
++    expect(getEtagReader(kept)()).toEqual({ content: 'v1' });
+   });
+ 
+   it('two records keep their own claims for one slot', async () => {
+@@ -369,7 +371,7 @@ describe('minimal per-slot cache-validator (carry + replay)', () => {
+ 
+     expect(sentEtags()).toEqual({ widget: 'widget-v1' });
+     expect(patch).toEqual({ sidebar: 0, page: 'returned' });
+-    expect(collectEtags(patch)).toEqual({ page: 'page-v1' });
++    expect(getEtagReader(patch)()).toEqual({ page: 'page-v1' });
+   });
+ 
+   it('sends a non-ASCII slot id in a header a browser accepts', async () => {
+diff --git a/packages/waku/tests/prefetch-cache.test.ts b/packages/waku/tests/prefetch-cache.test.ts
+index 3ab6c76..093decf 100644
+--- a/packages/waku/tests/prefetch-cache.test.ts
++++ b/packages/waku/tests/prefetch-cache.test.ts
+@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
+ import { ETAGS_ID } from '../src/lib/utils-isomorphic/etags.js';
+ import {
+   adoptElements,
+-  collectEtags,
++  getEtagReader,
+ } from '../src/minimal/client-utils/element-etags.js';
+ import {
+   PREFETCH_LIMIT_FOR_TEST,
+@@ -206,7 +206,7 @@ describe('router prefetch manager', () => {
+     );
+     const elements = await manager.get('/p', 'q=b')!.promise;
+     expect(elements).toEqual({ shared: 'cached', page: 'fresh' });
+-    expect(collectEtags(elements)).toEqual({
++    expect(getEtagReader(elements)()).toEqual({
+       shared: 'shared-v1',
+       page: 'page-v2',
+     });
+diff --git a/packages/waku/tests/router-client.test.tsx b/packages/waku/tests/router-client.test.tsx
+index 9a3e965..64d8de2 100644
+--- a/packages/waku/tests/router-client.test.tsx
++++ b/packages/waku/tests/router-client.test.tsx
+@@ -31,7 +31,7 @@ import {
+ } from '../src/minimal/client-runtime.js';
+ import {
+   adoptElements,
+-  collectEtags,
++  getEtagReader,
+   isImmutableElement,
+ } from '../src/minimal/client-utils/element-etags.js';
+ import {
+@@ -2747,7 +2747,7 @@ describe('Router integration', () => {
+ 
+       let reloadEtags: Etags | undefined;
+       refetch.mockImplementationOnce(async (_rscPath, _rscParams, options) => {
+-        reloadEtags = collectEtags(options?.unstable_base ?? {});
++        reloadEtags = getEtagReader(options?.unstable_base ?? {})();
+         return {
+           [slotId]: <Content label="reloaded" />,
+           [ETAGS_ID]: { [slotId]: 'reloaded' },
+@@ -5567,12 +5567,12 @@ describe('Router integration', () => {
+       expect.objectContaining({ unstable_base: expect.any(Object) }),
+     );
+     const refetchBase = refetch.mock.calls.at(-1)?.[2]?.unstable_base ?? {};
+-    expect(collectEtags(refetchBase)).toEqual({
++    expect(getEtagReader(refetchBase)()).toEqual({
+       [freshSlotId]: IMMUTABLE_ETAG,
+     });
+     const swrBase =
+       testHoisted.instantMerges.find((merge) => merge.base)?.base ?? {};
+-    expect(collectEtags(swrBase)).toEqual({ [freshSlotId]: IMMUTABLE_ETAG });
++    expect(getEtagReader(swrBase)()).toEqual({ [freshSlotId]: IMMUTABLE_ETAG });
+ 
+     dateNow.mockRestore();
+     view.unmount();
+diff --git a/packages/waku/tests/router-instant-elements.test.tsx b/packages/waku/tests/router-instant-elements.test.tsx
+index 90a4460..dc34837 100644
+--- a/packages/waku/tests/router-instant-elements.test.tsx
++++ b/packages/waku/tests/router-instant-elements.test.tsx
+@@ -765,7 +765,9 @@ describe('instant element settlement', () => {
+     });
+ 
+     expect(view.container.textContent).toBe('S1P2B');
+-    expect(getDefaultRootStore()?.etags).toEqual({ side: IMMUTABLE_ETAG });
++    expect(getDefaultRootStore()?.getCommittedEtags?.()).toEqual({
++      side: IMMUTABLE_ETAG,
++    });
+     view.unmount();
+   });
+ 
+@@ -883,7 +885,9 @@ describe('instant element settlement', () => {
+     });
+ 
+     expect(view.container.textContent).toBe('page,lazy');
+-    expect(getDefaultRootStore()?.etags).toEqual({ lazy: IMMUTABLE_ETAG });
++    expect(getDefaultRootStore()?.getCommittedEtags?.()).toEqual({
++      lazy: IMMUTABLE_ETAG,
++    });
+     await act(async () => {
+       payload.resolve({ page: 'P1' });
+       await payload.promise;
+@@ -924,7 +928,9 @@ describe('instant element settlement', () => {
+     });
+ 
+     expect(view.container.textContent).toBe('pinnedafter');
+-    expect(getDefaultRootStore()?.etags).toEqual({ toString: 'pinned-v1' });
++    expect(getDefaultRootStore()?.getCommittedEtags?.()).toEqual({
++      toString: 'pinned-v1',
++    });
+     view.unmount();
+   });
+ 
+diff --git a/packages/waku/tests/router-instant-etags.test.tsx b/packages/waku/tests/router-instant-etags.test.tsx
+index c0af455..6065835 100644
+--- a/packages/waku/tests/router-instant-etags.test.tsx
++++ b/packages/waku/tests/router-instant-etags.test.tsx
+@@ -133,7 +133,9 @@ describe('instant element etags', () => {
+     await flush();
+ 
+     expect(view.container.textContent).toBe('a');
+-    expect(getDefaultRootStore()?.etags.page).toBe(IMMUTABLE_ETAG);
++    expect(getDefaultRootStore()?.getCommittedEtags?.()?.page).toBe(
++      IMMUTABLE_ETAG,
++    );
+ 
+     view.unmount();
+   });
+@@ -213,8 +215,12 @@ describe('instant element etags', () => {
+     });
+     await flush();
+ 
+-    expect(getDefaultRootStore()?.etags.widget).toBe('etag-widget');
+-    expect(getDefaultRootStore()?.etags.page).toBe(IMMUTABLE_ETAG);
++    expect(getDefaultRootStore()?.getCommittedEtags?.()?.widget).toBe(
++      'etag-widget',
++    );
++    expect(getDefaultRootStore()?.getCommittedEtags?.()?.page).toBe(
++      IMMUTABLE_ETAG,
++    );
+ 
+     view.unmount();
+   });
+diff --git a/packages/waku/tests/router-merge-patch.test.ts b/packages/waku/tests/router-merge-patch.test.ts
+index 22440b2..3219f9b 100644
+--- a/packages/waku/tests/router-merge-patch.test.ts
++++ b/packages/waku/tests/router-merge-patch.test.ts
+@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
+ import { ETAGS_ID } from '../src/lib/utils-isomorphic/etags.js';
+ import {
+   adoptElements,
+-  collectEtags,
++  getEtagReader,
+ } from '../src/minimal/client-utils/element-etags.js';
+ import { buildMergePatch } from '../src/router/client-core-utils/merge-patch.js';
+ import { ROUTER_STATE_ID } from '../src/router/client-utils/router-state.js';
+@@ -106,7 +106,7 @@ describe('buildMergePatch', () => {
+       { settled: route('/start') },
+     );
+     expect(patch[slot]).toBe('next');
+-    expect(collectEtags(patch)).toEqual({ [slot]: 'v2' });
++    expect(getEtagReader(patch)()).toEqual({ [slot]: 'v2' });
+   });
+ 
+   it('does not force the route slot when the rsc route is unchanged', () => {
+diff --git a/packages/waku/tests/minimal-etag-publication.test.tsx b/packages/waku/tests/minimal-etag-publication.test.tsx
+new file mode 100644
+index 0000000..6e95a05
+--- /dev/null
++++ b/packages/waku/tests/minimal-etag-publication.test.tsx
+@@ -0,0 +1,471 @@
++// @vitest-environment happy-dom
++import {
++  StrictMode,
++  Suspense,
++  act,
++  startTransition,
++  use,
++  useLayoutEffect,
++  useState,
++} from 'react';
++import type { ReactElement } from 'react';
++import { createRoot } from 'react-dom/client';
++import { afterEach, beforeEach, expect, it, vi } from 'vitest';
++import {
++  ETAGS_HEADER,
++  ETAGS_ID,
++  IMMUTABLE_ETAG,
++} from '../src/lib/utils-isomorphic/etags.js';
++import { callServerRsc, reloadRsc } from '../src/minimal/client-runtime.js';
++import type {} from '../src/lib/global-types.js';
++import {
++  adoptElements,
++  invalidateEtags,
++} from '../src/minimal/client-utils/element-etags.js';
++import { clearInitialRscEntries } from '../src/minimal/client-utils/initial-rsc-store.js';
++import { getDefaultRootStore } from '../src/minimal/client-utils/root-store.js';
++import type { RscEnhancer } from '../src/minimal/client-utils/root-store.js';
++import { registerRootReload } from '../src/minimal/client-utils/rsc-reload.js';
++import {
++  Root_UNSTABLE as Root,
++  unstable_combineElements as combineElements,
++  unstable_isImmutableElement as isImmutableElement,
++  useElementsPromise_UNSTABLE,
++  useFetchRsc_UNSTABLE,
++  useMergeElements_UNSTABLE,
++} from '../src/minimal/client.js';
++
++const testHoisted = vi.hoisted(() => ({
++  elements: {} as Record<string, unknown>,
++  encode: undefined as undefined | Promise<string>,
++}));
++
++vi.mock('react-server-dom-webpack/client', () => ({
++  default: {
++    createFromFetch: vi.fn(async (response: Promise<Response>) => {
++      await response;
++      return testHoisted.elements;
++    }),
++    encodeReply: vi.fn(async () => testHoisted.encode ?? ''),
++    createTemporaryReferenceSet: vi.fn(() => new Map()),
++  },
++}));
++
++const deferred = <T,>() => {
++  let resolve!: (value: T) => void;
++  let reject!: (reason: unknown) => void;
++  const promise = new Promise<T>((res, rej) => {
++    resolve = res;
++    reject = rej;
++  });
++  return { promise, resolve, reject };
++};
++const tags = (value: string) =>
++  adoptElements({ page: value, [ETAGS_ID]: { page: value } });
++
++const sentEtags = () => {
++  const last = vi.mocked(globalThis.fetch).mock.calls.at(-1);
++  return JSON.parse(
++    new Headers(last?.[1]?.headers).get(ETAGS_HEADER) ?? 'null',
++  );
++};
++
++const action = async () => {
++  testHoisted.elements = { _value: 'ok' };
++  await callServerRsc('actions#do', []);
++  return sentEtags();
++};
++
++const mount = async (element: ReactElement) => {
++  const container = document.createElement('div');
++  document.body.append(container);
++  const root = createRoot(container);
++  await act(async () => {
++    root.render(element);
++  });
++  return {
++    container,
++    update: async (next: ReactElement) => {
++      await act(async () => {
++        root.render(next);
++      });
++    },
++    unmount: async () => {
++      await act(async () => {
++        root.unmount();
++      });
++      container.remove();
++    },
++  };
++};
++
++beforeEach(() => {
++  (globalThis as Record<string, unknown>).IS_REACT_ACT_ENVIRONMENT = true;
++  clearInitialRscEntries();
++  testHoisted.elements = { page: 'old', [ETAGS_ID]: { page: 'old' } };
++  testHoisted.encode = undefined;
++  vi.spyOn(globalThis, 'fetch').mockImplementation(async () => new Response());
++});
++afterEach(() => {
++  vi.restoreAllMocks();
++});
++
++it('does not send an old record from a descendant layout effect on commit', async () => {
++  let merge!: ReturnType<typeof useMergeElements_UNSTABLE>;
++  let layoutAction: Promise<unknown> | undefined;
++  const Probe = () => {
++    merge = useMergeElements_UNSTABLE();
++    const elements = use(useElementsPromise_UNSTABLE());
++    useLayoutEffect(() => {
++      if (elements.page === 'new') {
++        layoutAction = action();
++      }
++    }, [elements]);
++    return <div>{String(elements.page)}</div>;
++  };
++  const view = await mount(
++    <Root>
++      <Suspense fallback="loading">
++        <Probe />
++      </Suspense>
++    </Root>,
++  );
++  try {
++    expect(view.container.textContent).toBe('old');
++    expect(await action()).toEqual({ page: 'old' });
++    await act(async () => {
++      await merge(tags('new'), (_prev, incoming) => incoming);
++    });
++    expect(view.container.textContent).toBe('new');
++    expect([{}, { page: 'new' }]).toContainEqual(await layoutAction);
++    expect(await action()).toEqual({ page: 'new' });
++  } finally {
++    await view.unmount();
++  }
++});
++
++it('keeps old validators during a suspended transition and releases them on commit', async () => {
++  let merge!: ReturnType<typeof useMergeElements_UNSTABLE>;
++  const Probe = () => {
++    merge = useMergeElements_UNSTABLE();
++    const elements = use(useElementsPromise_UNSTABLE());
++    return <div>{String(elements.page)}</div>;
++  };
++  const view = await mount(
++    <Root>
++      <Suspense fallback="loading">
++        <Probe />
++      </Suspense>
++    </Root>,
++  );
++  try {
++    const next = deferred<ReturnType<typeof adoptElements>>();
++    await act(async () => {
++      startTransition(() => {
++        void merge(next.promise, (_prev, incoming) => incoming);
++      });
++    });
++    expect(view.container.textContent).toBe('old');
++    expect(await action()).toEqual({ page: 'old' });
++    await act(async () => {
++      next.resolve(tags('new'));
++    });
++    expect(view.container.textContent).toBe('new');
++    expect(await action()).toEqual({ page: 'new' });
++  } finally {
++    await view.unmount();
++  }
++});
++
++it('does not publish a pending record after its replacement in Strict Mode', async () => {
++  let merge!: ReturnType<typeof useMergeElements_UNSTABLE>;
++  const Probe = () => {
++    merge = useMergeElements_UNSTABLE();
++    return null;
++  };
++  const view = await mount(
++    <StrictMode>
++      <Root>
++        <Probe />
++      </Root>
++    </StrictMode>,
++  );
++  try {
++    const pending = deferred<ReturnType<typeof adoptElements>>();
++    await act(async () => {
++      void merge(pending.promise, (_prev, incoming) => incoming);
++    });
++    expect(await action()).toEqual({});
++    await act(async () => {
++      await merge(tags('new'), (_prev, incoming) => incoming);
++    });
++    expect(await action()).toEqual({ page: 'new' });
++    await act(async () => {
++      pending.resolve(tags('late'));
++    });
++    expect(await action()).toEqual({ page: 'new' });
++  } finally {
++    await view.unmount();
++  }
++});
++
++it('does not retarget the default Root when a non-default Root changes', async () => {
++  let merge!: ReturnType<typeof useMergeElements_UNSTABLE>;
++  const First = () => {
++    merge = useMergeElements_UNSTABLE();
++    return null;
++  };
++  const first = await mount(
++    <Root initialRscPath="first">
++      <First />
++    </Root>,
++  );
++  testHoisted.elements = { page: 'second', [ETAGS_ID]: { page: 'second' } };
++  const second = await mount(
++    <Root initialRscPath="second">
++      <div />
++    </Root>,
++  );
++  try {
++    expect(await action()).toEqual({ page: 'second' });
++    await act(async () => {
++      await merge(tags('changed'), (_prev, incoming) => incoming);
++    });
++    expect(await action()).toEqual({ page: 'second' });
++  } finally {
++    await second.unmount();
++    await first.unmount();
++  }
++});
++
++it('does not send pre-invalidation validators after a hidden Root is revealed', async () => {
++  const gate = deferred<void>();
++  let setHidden!: (value: boolean) => void;
++  const Child = ({ hidden }: { hidden: boolean }) => {
++    use(useElementsPromise_UNSTABLE());
++    if (hidden) {
++      use(gate.promise);
++    }
++    return <div>visible</div>;
++  };
++  const App = () => {
++    const [hidden, set] = useState(false);
++    setHidden = set;
++    return (
++      <Suspense fallback="hidden">
++        <Root>
++          <Child hidden={hidden} />
++        </Root>
++      </Suspense>
++    );
++  };
++  const view = await mount(<App />);
++  try {
++    expect(await action()).toEqual({ page: 'old' });
++    await act(async () => {
++      setHidden(true);
++    });
++    expect(view.container.textContent).toContain('hidden');
++    expect(getDefaultRootStore()).toBeUndefined();
++    invalidateEtags();
++    await act(async () => {
++      setHidden(false);
++      gate.resolve();
++    });
++    expect(await action()).toEqual({});
++  } finally {
++    await view.unmount();
++  }
++});
++
++it('filters validators of old and late responses but keeps fresh slot provenance', async () => {
++  let fetchRsc!: ReturnType<typeof useFetchRsc_UNSTABLE>;
++  const Probe = () => {
++    fetchRsc = useFetchRsc_UNSTABLE();
++    return null;
++  };
++  const view = await mount(<Probe />);
++  try {
++    testHoisted.elements = {
++      initial: 'old',
++      [ETAGS_ID]: { initial: IMMUTABLE_ETAG },
++    };
++    const old = await fetchRsc('old');
++    const wait = deferred<Response>();
++    vi.mocked(globalThis.fetch).mockReturnValueOnce(wait.promise);
++    const pending = fetchRsc('late');
++    invalidateEtags();
++    testHoisted.elements = { late: 'late', [ETAGS_ID]: { late: 'late' } };
++    wait.resolve(new Response());
++    const late = await pending;
++    testHoisted.elements = { fresh: 'fresh', [ETAGS_ID]: { fresh: 'fresh' } };
++    const fresh = await fetchRsc('fresh');
++    const mixed = combineElements(combineElements(old, late), fresh);
++    expect(isImmutableElement(mixed, 'initial')).toBe(true);
++    testHoisted.elements = {};
++    await fetchRsc('next', undefined, { unstable_base: mixed });
++    expect(sentEtags()).toEqual({ fresh: 'fresh' });
++  } finally {
++    await view.unmount();
++  }
++});
++
++it('does not send invalidated validators when a POST finishes encoding after HMR', async () => {
++  const view = await mount(
++    <Root>
++      <div />
++    </Root>,
++  );
++  try {
++    expect(await action()).toEqual({ page: 'old' });
++    const wait = deferred<string>();
++    testHoisted.encode = wait.promise;
++    const pending = action();
++    invalidateEtags();
++    wait.resolve('');
++    expect(await pending).toEqual({});
++  } finally {
++    await view.unmount();
++  }
++});
++
++it('invalidates the actual validators of both mounted Roots', async () => {
++  const first = await mount(
++    <Root initialRscPath="first">
++      <div />
++    </Root>,
++  );
++  testHoisted.elements = { page: 'second', [ETAGS_ID]: { page: 'second' } };
++  const second = await mount(
++    <Root initialRscPath="second">
++      <div />
++    </Root>,
++  );
++  try {
++    expect(await action()).toEqual({ page: 'second' });
++    invalidateEtags();
++    expect(await action()).toEqual({});
++    await second.unmount();
++    expect(await action()).toEqual({});
++  } finally {
++    await first.unmount();
++  }
++});
++
++it('does not claim ETags from an embedded SSR stream consumed after invalidation', async () => {
++  invalidateEtags();
++  globalThis.__WAKU_INITIAL_RSC__ = {
++    response: Promise.resolve(new Response()),
++  };
++  const view = await mount(
++    <Root>
++      <div />
++    </Root>,
++  );
++  try {
++    expect(await action()).toEqual({});
++  } finally {
++    await view.unmount();
++    globalThis.__WAKU_INITIAL_RSC__ = undefined;
++  }
++});
++
++it('does not send invalidated headers when an enhancer delays the request', async () => {
++  let delay: Promise<void> | undefined;
++  const enhancer: RscEnhancer =
++    (next) =>
++    async (...args) => {
++      if (args[2].type === 'call') {
++        await delay;
++      }
++      return next(...args);
++    };
++  const view = await mount(
++    <Root rscEnhancers={[enhancer]}>
++      <div />
++    </Root>,
++  );
++  try {
++    expect(await action()).toEqual({ page: 'old' });
++    const wait = deferred<void>();
++    delay = wait.promise;
++    const pending = action();
++    invalidateEtags();
++    wait.resolve();
++    expect(await pending).toEqual({});
++  } finally {
++    await view.unmount();
++  }
++});
++
++it('keeps the selected record when an enhancer delays an action past another commit', async () => {
++  let merge!: ReturnType<typeof useMergeElements_UNSTABLE>;
++  let delay: Promise<void> | undefined;
++  const enhancer: RscEnhancer =
++    (next) =>
++    async (...args) => {
++      if (args[2].type === 'call') {
++        await delay;
++      }
++      return next(...args);
++    };
++  const Probe = () => {
++    merge = useMergeElements_UNSTABLE();
++    return null;
++  };
++  const view = await mount(
++    <Root rscEnhancers={[enhancer]}>
++      <Probe />
++    </Root>,
++  );
++  try {
++    const wait = deferred<void>();
++    delay = wait.promise;
++    const pending = action();
++    await act(async () => {
++      await merge(tags('new'), (_prev, incoming) => incoming);
++    });
++    wait.resolve();
++    expect(await pending).toEqual({ page: 'old' });
++    expect(await action()).toEqual({ page: 'new' });
++  } finally {
++    await view.unmount();
++  }
++});
++
++it('keeps both reload requests eligible when one HMR notifies two listeners', async () => {
++  let fetchRsc!: ReturnType<typeof useFetchRsc_UNSTABLE>;
++  const Probe = () => {
++    fetchRsc = useFetchRsc_UNSTABLE();
++    return null;
++  };
++  const view = await mount(<Probe />);
++  const pending: ReturnType<typeof fetchRsc>[] = [];
++  const setup = () =>
++    registerRootReload(
++      {
++        setElements: vi.fn(),
++        rscEnhancers: [],
++        fetchRsc,
++      },
++      () => {
++        pending.push(fetchRsc('reload'));
++      },
++    );
++  const first = setup();
++  const second = setup();
++  try {
++    testHoisted.elements = { page: 'fresh', [ETAGS_ID]: { page: 'fresh' } };
++    reloadRsc();
++    expect(pending.length).toBe(2);
++    for (const request of pending) {
++      const base = await request;
++      await fetchRsc('next', undefined, { unstable_base: base });
++      expect(sentEtags()).toEqual({ page: 'fresh' });
++    }
++  } finally {
++    second();
++    first();
++    await view.unmount();
++  }
++});
