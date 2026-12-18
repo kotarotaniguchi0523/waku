@@ -50,8 +50,8 @@ export function reloadRsc(): void {
   dispatching = true;
   try {
     const listeners = globalThis.__WAKU_RSC_RELOAD_LISTENERS__;
-    listeners?.slice().forEach((listener) => {
-      if (listeners.includes(listener)) {
+    listeners?.slice().forEach((listener, index) => {
+      if (listeners[index] === listener || listeners.includes(listener)) {
         listener();
       }
     });
