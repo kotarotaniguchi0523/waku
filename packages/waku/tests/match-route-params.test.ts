@@ -16,6 +16,18 @@ describe('matchRouteParams', () => {
     });
   });
 
+  test('matches a parameter named __proto__ as an own property', () => {
+    expect(matchRouteParams('/posts/[__proto__]', '/posts/a')).toEqual({
+      ['__proto__']: 'a',
+    });
+    const params = matchRouteParams('/docs/[...__proto__]', '/docs/a');
+    expect(params).toEqual({ ['__proto__']: ['a'] });
+    expect(Object.getPrototypeOf(params)).toBe(Object.prototype);
+    expect(matchRouteParams('/[...__proto__]', '/')).toEqual({
+      ['__proto__']: [],
+    });
+  });
+
   test('returns null on mismatch', () => {
     expect(matchRouteParams('/posts/[slug]', '/about')).toBeNull();
     expect(matchRouteParams('/posts/[slug]', '/posts/a/b')).toBeNull();

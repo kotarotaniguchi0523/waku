@@ -99,6 +99,23 @@ export function decodeFileName(fileName: string): string {
     .join('/');
 }
 
+const setParam = (
+  mapping: Record<string, string | string[]>,
+  name: string,
+  value: string | string[],
+) => {
+  if (name === '__proto__') {
+    Object.defineProperty(mapping, name, {
+      value,
+      enumerable: true,
+      writable: true,
+      configurable: true,
+    });
+  } else {
+    mapping[name] = value;
+  }
+};
+
 const matchSpecSegment = (
   spec: Exclude<PathSpecItem, { type: 'wildcard' }>,
   segment: string | undefined,
@@ -122,7 +139,7 @@ const matchSpecSegment = (
     return false;
   }
   if (spec.name) {
-    mapping[spec.name] = value;
+    setParam(mapping, spec.name, value);
   }
   return true;
 };
@@ -189,7 +206,7 @@ export function getPathMappingFromSegments(
   if (wildcardStartIndex === 0 && actual.length === 0) {
     const wildcardName = pathSpec[wildcardStartIndex]!.name;
     if (wildcardName) {
-      mapping[wildcardName] = [];
+      setParam(mapping, wildcardName, []);
     }
     return mapping;
   }
@@ -218,7 +235,7 @@ export function getPathMappingFromSegments(
   }
   const wildcardName = pathSpec[wildcardStartIndex]!.name;
   if (wildcardName) {
-    mapping[wildcardName] = values;
+    setParam(mapping, wildcardName, values);
   }
   return mapping;
 }

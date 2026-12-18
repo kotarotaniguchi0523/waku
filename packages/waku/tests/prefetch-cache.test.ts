@@ -222,6 +222,41 @@ describe('router prefetch manager', () => {
     expect(manager.getElements('/p')).toEqual({ a: 1 });
   });
 
+  it('keeps the reservation while another query is in flight', async () => {
+    const manager = createPrefetchManager();
+    let rejectFirst!: (reason: unknown) => void;
+    let rejectSecond!: (reason: unknown) => void;
+    manager.prefetch(
+      '/p',
+      'q=a',
+      () =>
+        new Promise((_resolve, reject) => {
+          rejectFirst = reject;
+        }),
+      undefined,
+    );
+    manager.prefetch(
+      '/p',
+      'q=b',
+      () =>
+        new Promise((_resolve, reject) => {
+          rejectSecond = reject;
+        }),
+      undefined,
+    );
+    const fetcher = vi.fn(pending);
+
+    rejectFirst(new Error('network'));
+    await Promise.resolve();
+    manager.prefetch('/p', 'q=c', fetcher, { mode: 'once' });
+    expect(fetcher).not.toHaveBeenCalled();
+
+    rejectSecond(new Error('network'));
+    await Promise.resolve();
+    manager.prefetch('/p', 'q=c', fetcher, { mode: 'once' });
+    expect(fetcher).toHaveBeenCalledTimes(1);
+  });
+
   it('a prefetch in flight at clear() completes into a detached store', async () => {
     const manager = createPrefetchManager();
     let resolveFetch!: (elements: Elements) => void;
