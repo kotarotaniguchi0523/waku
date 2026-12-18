@@ -1,0 +1,15 @@
+live self A
+live other A
+live replace A,C
+live throw A,error
+live same A,B
+snapshot self A,B
+snapshot other A,B
+snapshot replace A,B
+snapshot throw A,error
+snapshot same A,B
+checked self A,B
+checked other A
+checked replace A
+checked throw A,error
+checked same A,B
