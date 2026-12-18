@@ -26,7 +26,6 @@ const makeBundle = (
         moduleIds?: string[];
         isEntry?: boolean;
         isDynamicEntry?: boolean;
-        name?: string;
         imports?: string[];
         dynamicImports?: string[];
         importedAssets?: string[];
@@ -45,7 +44,6 @@ const makeBundle = (
         moduleIds: item.moduleIds ?? [],
         isEntry: item.isEntry ?? false,
         isDynamicEntry: item.isDynamicEntry ?? false,
-        name: item.name ?? item.fileName.replace(/\..*$/, ''),
         imports: item.imports ?? [],
         dynamicImports: item.dynamicImports ?? [],
         ...(item.importedAssets || item.importedCss

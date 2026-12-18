@@ -1263,7 +1263,6 @@ export function createPages<
                 layouts,
                 elements,
               ),
-              ...(entry.searchCodec ? { searchCodec: entry.searchCodec } : {}),
             };
           },
         );
