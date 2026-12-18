@@ -1,0 +1,5 @@
+/tmp/shared-epoch-model.log:Model checking completed. No error has been found.
+/tmp/shared-epoch-model.log:90304 states generated, 3022 distinct states found, 0 states left on queue.
+/tmp/shared-epoch-broken.log:Error: Invariant exactA1 is violated.
+/tmp/shared-epoch-broken.log:37 states generated, 32 distinct states found, 29 states left on queue.
+[INFO]: All 5 obligations proved.

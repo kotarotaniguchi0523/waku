@@ -1,0 +1,86 @@
+[
+  {
+    "variant": "base",
+    "count": 2,
+    "raw": 280219,
+    "gzip": 88297,
+    "brotli": 75859,
+    "files": [
+      {
+        "name": "assets/entry.server-CM0WfAkG.js",
+        "raw": 211,
+        "gzip": 185,
+        "brotli": 154
+      },
+      {
+        "name": "assets/index-DG5w74rG.js",
+        "raw": 280008,
+        "gzip": 88112,
+        "brotli": 75705
+      }
+    ]
+  },
+  {
+    "variant": "layout",
+    "count": 2,
+    "raw": 280236,
+    "gzip": 88299,
+    "brotli": 75777,
+    "files": [
+      {
+        "name": "assets/entry.server-DqPml0H3.js",
+        "raw": 211,
+        "gzip": 186,
+        "brotli": 178
+      },
+      {
+        "name": "assets/index-IweUWF6_.js",
+        "raw": 280025,
+        "gzip": 88113,
+        "brotli": 75599
+      }
+    ]
+  },
+  {
+    "variant": "full",
+    "count": 2,
+    "raw": 280499,
+    "gzip": 88418,
+    "brotli": 75950,
+    "files": [
+      {
+        "name": "assets/entry.server-C6_ueTrM.js",
+        "raw": 211,
+        "gzip": 186,
+        "brotli": 177
+      },
+      {
+        "name": "assets/index-DbOPOBl7.js",
+        "raw": 280288,
+        "gzip": 88232,
+        "brotli": 75773
+      }
+    ]
+  },
+  {
+    "variant": "shared",
+    "count": 2,
+    "raw": 280739,
+    "gzip": 88500,
+    "brotli": 76036,
+    "files": [
+      {
+        "name": "assets/entry.server-CvuVCr0K.js",
+        "raw": 211,
+        "gzip": 186,
+        "brotli": 176
+      },
+      {
+        "name": "assets/index-DxZniNnT.js",
+        "raw": 280528,
+        "gzip": 88314,
+        "brotli": 75860
+      }
+    ]
+  }
+]

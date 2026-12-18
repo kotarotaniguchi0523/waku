@@ -1,0 +1,717 @@
+{
+  "raw": [
+    {
+      "v": "base",
+      "n": 10,
+      "records": 20000,
+      "bytes": 13483416,
+      "bytesPerSlot": 67.41708,
+      "check": 0,
+      "rep": 0
+    },
+    {
+      "v": "layout",
+      "n": 10,
+      "records": 20000,
+      "bytes": 13488952,
+      "bytesPerSlot": 67.44476,
+      "check": 0,
+      "rep": 0
+    },
+    {
+      "v": "full",
+      "n": 10,
+      "records": 20000,
+      "bytes": 26286632,
+      "bytesPerSlot": 131.43316,
+      "check": 0,
+      "rep": 0
+    },
+    {
+      "v": "layout",
+      "n": 10,
+      "records": 20000,
+      "bytes": 13483416,
+      "bytesPerSlot": 67.41708,
+      "check": 0,
+      "rep": 1
+    },
+    {
+      "v": "full",
+      "n": 10,
+      "records": 20000,
+      "bytes": 26284048,
+      "bytesPerSlot": 131.42024,
+      "check": 0,
+      "rep": 1
+    },
+    {
+      "v": "base",
+      "n": 10,
+      "records": 20000,
+      "bytes": 13488952,
+      "bytesPerSlot": 67.44476,
+      "check": 0,
+      "rep": 1
+    },
+    {
+      "v": "full",
+      "n": 10,
+      "records": 20000,
+      "bytes": 26286632,
+      "bytesPerSlot": 131.43316,
+      "check": 0,
+      "rep": 2
+    },
+    {
+      "v": "base",
+      "n": 10,
+      "records": 20000,
+      "bytes": 13486000,
+      "bytesPerSlot": 67.43,
+      "check": 0,
+      "rep": 2
+    },
+    {
+      "v": "layout",
+      "n": 10,
+      "records": 20000,
+      "bytes": 13486000,
+      "bytesPerSlot": 67.43,
+      "check": 0,
+      "rep": 2
+    },
+    {
+      "v": "base",
+      "n": 10,
+      "records": 20000,
+      "bytes": 13486000,
+      "bytesPerSlot": 67.43,
+      "check": 0,
+      "rep": 3
+    },
+    {
+      "v": "layout",
+      "n": 10,
+      "records": 20000,
+      "bytes": 13488952,
+      "bytesPerSlot": 67.44476,
+      "check": 0,
+      "rep": 3
+    },
+    {
+      "v": "full",
+      "n": 10,
+      "records": 20000,
+      "bytes": 26289584,
+      "bytesPerSlot": 131.44792,
+      "check": 0,
+      "rep": 3
+    },
+    {
+      "v": "layout",
+      "n": 10,
+      "records": 20000,
+      "bytes": 13483416,
+      "bytesPerSlot": 67.41708,
+      "check": 0,
+      "rep": 4
+    },
+    {
+      "v": "full",
+      "n": 10,
+      "records": 20000,
+      "bytes": 26284048,
+      "bytesPerSlot": 131.42024,
+      "check": 0,
+      "rep": 4
+    },
+    {
+      "v": "base",
+      "n": 10,
+      "records": 20000,
+      "bytes": 13483416,
+      "bytesPerSlot": 67.41708,
+      "check": 0,
+      "rep": 4
+    },
+    {
+      "v": "full",
+      "n": 10,
+      "records": 20000,
+      "bytes": 26286632,
+      "bytesPerSlot": 131.43316,
+      "check": 0,
+      "rep": 5
+    },
+    {
+      "v": "base",
+      "n": 10,
+      "records": 20000,
+      "bytes": 13483416,
+      "bytesPerSlot": 67.41708,
+      "check": 0,
+      "rep": 5
+    },
+    {
+      "v": "layout",
+      "n": 10,
+      "records": 20000,
+      "bytes": 13486000,
+      "bytesPerSlot": 67.43,
+      "check": 0,
+      "rep": 5
+    },
+    {
+      "v": "base",
+      "n": 10,
+      "records": 20000,
+      "bytes": 13483416,
+      "bytesPerSlot": 67.41708,
+      "check": 0,
+      "rep": 6
+    },
+    {
+      "v": "layout",
+      "n": 10,
+      "records": 20000,
+      "bytes": 13486000,
+      "bytesPerSlot": 67.43,
+      "check": 0,
+      "rep": 6
+    },
+    {
+      "v": "full",
+      "n": 10,
+      "records": 20000,
+      "bytes": 26284048,
+      "bytesPerSlot": 131.42024,
+      "check": 0,
+      "rep": 6
+    },
+    {
+      "v": "base",
+      "n": 100,
+      "records": 2000,
+      "bytes": 9077080,
+      "bytesPerSlot": 45.3854,
+      "check": 0,
+      "rep": 0
+    },
+    {
+      "v": "layout",
+      "n": 100,
+      "records": 2000,
+      "bytes": 9077080,
+      "bytesPerSlot": 45.3854,
+      "check": 0,
+      "rep": 0
+    },
+    {
+      "v": "full",
+      "n": 100,
+      "records": 2000,
+      "bytes": 21878576,
+      "bytesPerSlot": 109.39288,
+      "check": 0,
+      "rep": 0
+    },
+    {
+      "v": "layout",
+      "n": 100,
+      "records": 2000,
+      "bytes": 9077080,
+      "bytesPerSlot": 45.3854,
+      "check": 0,
+      "rep": 1
+    },
+    {
+      "v": "full",
+      "n": 100,
+      "records": 2000,
+      "bytes": 21878576,
+      "bytesPerSlot": 109.39288,
+      "check": 0,
+      "rep": 1
+    },
+    {
+      "v": "base",
+      "n": 100,
+      "records": 2000,
+      "bytes": 9077080,
+      "bytesPerSlot": 45.3854,
+      "check": 0,
+      "rep": 1
+    },
+    {
+      "v": "full",
+      "n": 100,
+      "records": 2000,
+      "bytes": 21878576,
+      "bytesPerSlot": 109.39288,
+      "check": 0,
+      "rep": 2
+    },
+    {
+      "v": "base",
+      "n": 100,
+      "records": 2000,
+      "bytes": 9077080,
+      "bytesPerSlot": 45.3854,
+      "check": 0,
+      "rep": 2
+    },
+    {
+      "v": "layout",
+      "n": 100,
+      "records": 2000,
+      "bytes": 9077080,
+      "bytesPerSlot": 45.3854,
+      "check": 0,
+      "rep": 2
+    },
+    {
+      "v": "base",
+      "n": 100,
+      "records": 2000,
+      "bytes": 9077080,
+      "bytesPerSlot": 45.3854,
+      "check": 0,
+      "rep": 3
+    },
+    {
+      "v": "layout",
+      "n": 100,
+      "records": 2000,
+      "bytes": 9077080,
+      "bytesPerSlot": 45.3854,
+      "check": 0,
+      "rep": 3
+    },
+    {
+      "v": "full",
+      "n": 100,
+      "records": 2000,
+      "bytes": 21878576,
+      "bytesPerSlot": 109.39288,
+      "check": 0,
+      "rep": 3
+    },
+    {
+      "v": "layout",
+      "n": 100,
+      "records": 2000,
+      "bytes": 9077080,
+      "bytesPerSlot": 45.3854,
+      "check": 0,
+      "rep": 4
+    },
+    {
+      "v": "full",
+      "n": 100,
+      "records": 2000,
+      "bytes": 21878152,
+      "bytesPerSlot": 109.39076,
+      "check": 0,
+      "rep": 4
+    },
+    {
+      "v": "base",
+      "n": 100,
+      "records": 2000,
+      "bytes": 9077080,
+      "bytesPerSlot": 45.3854,
+      "check": 0,
+      "rep": 4
+    },
+    {
+      "v": "full",
+      "n": 100,
+      "records": 2000,
+      "bytes": 21878152,
+      "bytesPerSlot": 109.39076,
+      "check": 0,
+      "rep": 5
+    },
+    {
+      "v": "base",
+      "n": 100,
+      "records": 2000,
+      "bytes": 9077080,
+      "bytesPerSlot": 45.3854,
+      "check": 0,
+      "rep": 5
+    },
+    {
+      "v": "layout",
+      "n": 100,
+      "records": 2000,
+      "bytes": 9077080,
+      "bytesPerSlot": 45.3854,
+      "check": 0,
+      "rep": 5
+    },
+    {
+      "v": "base",
+      "n": 100,
+      "records": 2000,
+      "bytes": 9077080,
+      "bytesPerSlot": 45.3854,
+      "check": 0,
+      "rep": 6
+    },
+    {
+      "v": "layout",
+      "n": 100,
+      "records": 2000,
+      "bytes": 9077080,
+      "bytesPerSlot": 45.3854,
+      "check": 0,
+      "rep": 6
+    },
+    {
+      "v": "full",
+      "n": 100,
+      "records": 2000,
+      "bytes": 21879520,
+      "bytesPerSlot": 109.3976,
+      "check": 0,
+      "rep": 6
+    },
+    {
+      "v": "base",
+      "n": 1000,
+      "records": 200,
+      "bytes": 7366384,
+      "bytesPerSlot": 36.83192,
+      "check": 0,
+      "rep": 0
+    },
+    {
+      "v": "layout",
+      "n": 1000,
+      "records": 200,
+      "bytes": 7366384,
+      "bytesPerSlot": 36.83192,
+      "check": 0,
+      "rep": 0
+    },
+    {
+      "v": "full",
+      "n": 1000,
+      "records": 200,
+      "bytes": 20165712,
+      "bytesPerSlot": 100.82856,
+      "check": 0,
+      "rep": 0
+    },
+    {
+      "v": "layout",
+      "n": 1000,
+      "records": 200,
+      "bytes": 7366384,
+      "bytesPerSlot": 36.83192,
+      "check": 0,
+      "rep": 1
+    },
+    {
+      "v": "full",
+      "n": 1000,
+      "records": 200,
+      "bytes": 20165712,
+      "bytesPerSlot": 100.82856,
+      "check": 0,
+      "rep": 1
+    },
+    {
+      "v": "base",
+      "n": 1000,
+      "records": 200,
+      "bytes": 7366384,
+      "bytesPerSlot": 36.83192,
+      "check": 0,
+      "rep": 1
+    },
+    {
+      "v": "full",
+      "n": 1000,
+      "records": 200,
+      "bytes": 20165872,
+      "bytesPerSlot": 100.82936,
+      "check": 0,
+      "rep": 2
+    },
+    {
+      "v": "base",
+      "n": 1000,
+      "records": 200,
+      "bytes": 7366384,
+      "bytesPerSlot": 36.83192,
+      "check": 0,
+      "rep": 2
+    },
+    {
+      "v": "layout",
+      "n": 1000,
+      "records": 200,
+      "bytes": 7366384,
+      "bytesPerSlot": 36.83192,
+      "check": 0,
+      "rep": 2
+    },
+    {
+      "v": "base",
+      "n": 1000,
+      "records": 200,
+      "bytes": 7366384,
+      "bytesPerSlot": 36.83192,
+      "check": 0,
+      "rep": 3
+    },
+    {
+      "v": "layout",
+      "n": 1000,
+      "records": 200,
+      "bytes": 7366384,
+      "bytesPerSlot": 36.83192,
+      "check": 0,
+      "rep": 3
+    },
+    {
+      "v": "full",
+      "n": 1000,
+      "records": 200,
+      "bytes": 20165712,
+      "bytesPerSlot": 100.82856,
+      "check": 0,
+      "rep": 3
+    },
+    {
+      "v": "layout",
+      "n": 1000,
+      "records": 200,
+      "bytes": 7366384,
+      "bytesPerSlot": 36.83192,
+      "check": 0,
+      "rep": 4
+    },
+    {
+      "v": "full",
+      "n": 1000,
+      "records": 200,
+      "bytes": 20165712,
+      "bytesPerSlot": 100.82856,
+      "check": 0,
+      "rep": 4
+    },
+    {
+      "v": "base",
+      "n": 1000,
+      "records": 200,
+      "bytes": 7366384,
+      "bytesPerSlot": 36.83192,
+      "check": 0,
+      "rep": 4
+    },
+    {
+      "v": "full",
+      "n": 1000,
+      "records": 200,
+      "bytes": 20165712,
+      "bytesPerSlot": 100.82856,
+      "check": 0,
+      "rep": 5
+    },
+    {
+      "v": "base",
+      "n": 1000,
+      "records": 200,
+      "bytes": 7366384,
+      "bytesPerSlot": 36.83192,
+      "check": 0,
+      "rep": 5
+    },
+    {
+      "v": "layout",
+      "n": 1000,
+      "records": 200,
+      "bytes": 7366384,
+      "bytesPerSlot": 36.83192,
+      "check": 0,
+      "rep": 5
+    },
+    {
+      "v": "base",
+      "n": 1000,
+      "records": 200,
+      "bytes": 7366384,
+      "bytesPerSlot": 36.83192,
+      "check": 0,
+      "rep": 6
+    },
+    {
+      "v": "layout",
+      "n": 1000,
+      "records": 200,
+      "bytes": 7366384,
+      "bytesPerSlot": 36.83192,
+      "check": 0,
+      "rep": 6
+    },
+    {
+      "v": "full",
+      "n": 1000,
+      "records": 200,
+      "bytes": 20165872,
+      "bytesPerSlot": 100.82936,
+      "check": 0,
+      "rep": 6
+    }
+  ],
+  "stats": [
+    {
+      "n": 10,
+      "v": "base",
+      "median": 67.41708,
+      "min": 67.41708,
+      "max": 67.44476,
+      "raw": [
+        67.41708,
+        67.44476,
+        67.43,
+        67.43,
+        67.41708,
+        67.41708,
+        67.41708
+      ]
+    },
+    {
+      "n": 10,
+      "v": "layout",
+      "median": 67.43,
+      "min": 67.41708,
+      "max": 67.44476,
+      "raw": [
+        67.44476,
+        67.41708,
+        67.43,
+        67.44476,
+        67.41708,
+        67.43,
+        67.43
+      ]
+    },
+    {
+      "n": 10,
+      "v": "full",
+      "median": 131.43316,
+      "min": 131.42024,
+      "max": 131.44792,
+      "raw": [
+        131.43316,
+        131.42024,
+        131.43316,
+        131.44792,
+        131.42024,
+        131.43316,
+        131.42024
+      ]
+    },
+    {
+      "n": 100,
+      "v": "base",
+      "median": 45.3854,
+      "min": 45.3854,
+      "max": 45.3854,
+      "raw": [
+        45.3854,
+        45.3854,
+        45.3854,
+        45.3854,
+        45.3854,
+        45.3854,
+        45.3854
+      ]
+    },
+    {
+      "n": 100,
+      "v": "layout",
+      "median": 45.3854,
+      "min": 45.3854,
+      "max": 45.3854,
+      "raw": [
+        45.3854,
+        45.3854,
+        45.3854,
+        45.3854,
+        45.3854,
+        45.3854,
+        45.3854
+      ]
+    },
+    {
+      "n": 100,
+      "v": "full",
+      "median": 109.39288,
+      "min": 109.39076,
+      "max": 109.3976,
+      "raw": [
+        109.39288,
+        109.39288,
+        109.39288,
+        109.39288,
+        109.39076,
+        109.39076,
+        109.3976
+      ]
+    },
+    {
+      "n": 1000,
+      "v": "base",
+      "median": 36.83192,
+      "min": 36.83192,
+      "max": 36.83192,
+      "raw": [
+        36.83192,
+        36.83192,
+        36.83192,
+        36.83192,
+        36.83192,
+        36.83192,
+        36.83192
+      ]
+    },
+    {
+      "n": 1000,
+      "v": "layout",
+      "median": 36.83192,
+      "min": 36.83192,
+      "max": 36.83192,
+      "raw": [
+        36.83192,
+        36.83192,
+        36.83192,
+        36.83192,
+        36.83192,
+        36.83192,
+        36.83192
+      ]
+    },
+    {
+      "n": 1000,
+      "v": "full",
+      "median": 100.82856,
+      "min": 100.82856,
+      "max": 100.82936,
+      "raw": [
+        100.82856,
+        100.82856,
+        100.82936,
+        100.82856,
+        100.82856,
+        100.82856,
+        100.82936
+      ]
+    }
+  ]
+}
