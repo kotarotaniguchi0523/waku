@@ -86,3 +86,27 @@ Finite navigation model: at most three requests; same authority guard plus at-mo
 Actual ETag code validation from audit/rc7: `node --import tsx theorems/etag-merge-validation.ts`. Exhaustively tests 49 records on each side (two slots, seven states each: absent or one of two values including own undefined, each with one of three tags including no tag), four filter masks: 9604 cases. Compares actual adoptElements/combineElements/collectEtags against a separate pair selection oracle, checks input preservation and repeated-merge idempotence. All passed. Uses a single source module instance for the WeakMap. Excludes invalid/reserved keys, arbitrary symbol keys, object identity and stateful filters.
 
 Compile passed. Focused Vitest 304/304, six files: minimal-etags, minimal-client, minimal-rsc-enhancers, router-client, router-commit, router-load. No production code change. Full unit/E2E and general proof of refinement not performed.
+
+## Internal lifecycle: weak Flight publication, Root connection and validators
+
+Base f3c7414. TLA-ts 0.0.21, Node 24, Vercel Sandbox. Strict fresh-cache TLAPS: WeakPublication (6 theorems / 11 obligations), RootConnection (3 / 8), RootValidators (3 / 8). All passed. Cumulative 50 named theorems / 95 obligations.
+
+WeakPublication: abstract single weak marker, first resolution wins, at most one publication, no publication while remaining binary bytes are nonzero, closed stream cannot publish, already emitted value never changes, EOF fills a known marker even when unresolved. A Consume step ends before a separate abstract Publish; actual scanner may flush synchronously at a boundary. Does not prove full Flight grammar or arbitrary stream implementation. Finite weak-publication-interleaving.ts: one marker, one 3-byte binary record, two resolution values, EOF and cancellation; 199 generated, 82 distinct, no states left. Actual weak-stream-validation.ts: 1359 cases, all single byte split positions and sampled two-cut combinations, varying resolution time and EOF with no resolution, UTF-8 and embedded marker-like binary payload; compares text with expected record boundaries. It checks a valid UTF-8 binary payload, not arbitrary invalid UTF-8 bytes. Run from audit/rc7 with node --import tsx theorems/weak-stream-validation.ts.
+
+RootConnection: unique connection identities, older cleanup cannot disconnect replacement, current cleanup disconnects; arbitrary generations. Corresponds to server-function-routing.ts identity check. Not a proof of reentrant callbacks or React commit order.
+
+AUDIT-005: Root's passive effect attached a .then to each committed elements promise without a cleanup guard. Custom merge may replace the previous promise without waiting (public useMergeElements contract). Repro: commit pending A, replace with B, resolve B, resolve A. Visible elements stay B but store.etags becomes A. Unlike prefetch path-base divergence, the value and advertised validator now belong to different records. callServerRsc sends store.etags; if server's validator matches A, it may omit a slot whose visible value is B. Actual regression in minimal-etags.test.tsx failed on original code at the validator assertion (old vs new). The server-side buildElements comparison in the final test also verifies that a server with tag A returns A when client holds B. Minimal fix in client-runtime.tsx: effect-local active flag cleared in cleanup; obsolete fulfillment callback cannot publish validators. No new state/ref or API. Pending current records retain previous behavior; guarantee is for settled current records after effect cleanup/setup, not arbitrary passive-effect timing or custom enhancers.
+
+root-validator-race.ts: counterexample, 9 generated, 8 distinct before violation. root-validator-fixed.ts: 10 generated, 8 distinct, no violation. RootValidators.tla proves settled-validator coherence, obsolete settlement cannot modify validators, active resolution updates both for arbitrary generations. The model treats commit/cleanup as atomic and resolution as paired; it is not an unconditional React scheduling refinement theorem. Run from this directory:
+
+\`\`\`sh
+for module in WeakPublication RootConnection RootValidators; do
+  ../node_modules/.bin/tla tlapm --strict --threads 1 --cache-dir /tmp/waku-internal-proof "$module.tla" || exit 1
+done
+../node_modules/.bin/tla weak-publication-interleaving.ts
+../node_modules/.bin/tla root-validator-fixed.ts
+# deliberately fails:
+../node_modules/.bin/tla root-validator-race.ts
+\`\`\`
+
+Focused Vitest 94/94 (5 suites), test typecheck, ESLint, Prettier, compile and diff check passed. Full Waku test result recorded in Space. E2E and full refinement not run.

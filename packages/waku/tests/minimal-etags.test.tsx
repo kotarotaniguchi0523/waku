@@ -30,7 +30,9 @@ import {
   Root_UNSTABLE as Root,
   unstable_combineElements as combineElements,
   unstable_isImmutableElement as isImmutableElement,
+  useElementsPromise_UNSTABLE,
   useFetchRsc_UNSTABLE,
+  useMergeElements_UNSTABLE,
 } from '../src/minimal/client.js';
 import {
   unstable_buildElements as buildElements,
@@ -147,6 +149,53 @@ describe('minimal per-slot cache-validator (carry + replay)', () => {
     expect('nonLatin1' in cached).toBe(false);
 
     view.unmount();
+  });
+
+  it('keeps validators of the current record when a replaced promise resolves late', async () => {
+    testHoisted.elements = { page: 'initial', [ETAGS_ID]: { page: 'initial' } };
+    let merge!: ReturnType<typeof useMergeElements_UNSTABLE>;
+    let current!: ReturnType<typeof useElementsPromise_UNSTABLE>;
+    const Probe = () => {
+      merge = useMergeElements_UNSTABLE();
+      current = useElementsPromise_UNSTABLE();
+      return null;
+    };
+    const view = await renderApp(
+      <Root initialRscPath="R/foo">
+        <Probe />
+      </Root>,
+    );
+    try {
+      await flush();
+      let resolveOld!: (value: Record<string, unknown>) => void;
+      const old = new Promise<Record<string, unknown>>((resolve) => {
+        resolveOld = resolve;
+      });
+      const next = adoptElements({ page: 'new', [ETAGS_ID]: { page: 'new' } });
+      await act(async () => {
+        void merge(old, (_previous, incoming) => incoming);
+      });
+      await flush();
+      await act(async () => {
+        await merge(next, (_previous, incoming) => incoming);
+      });
+      await flush();
+      expect(await current).toEqual({ page: 'new' });
+      expect(getDefaultRootStore()?.etags).toEqual({ page: 'new' });
+      await act(async () => {
+        resolveOld(adoptElements({ page: 'old', [ETAGS_ID]: { page: 'old' } }));
+      });
+      await flush();
+      expect(await current).toEqual({ page: 'new' });
+      const validators = getDefaultRootStore()!.etags;
+      expect(validators).toEqual({ page: 'new' });
+      const result = await buildElements(validators, {
+        page: { getEtag: async () => 'old', render: () => 'old' },
+      });
+      expect(result.elements).toEqual({ page: 'old' });
+    } finally {
+      view.unmount();
+    }
   });
 
   it('isImmutableElement answers for the record a slot arrived in and its merges', async () => {
