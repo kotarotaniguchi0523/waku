@@ -21,7 +21,7 @@ import {
   test,
   vi,
 } from 'vitest';
-import { ETAGS_ID } from '../src/lib/utils-isomorphic/etags.js';
+import { ETAGS_HEADER, ETAGS_ID } from '../src/lib/utils-isomorphic/etags.js';
 import {
   callServerRsc,
   createBuildIdMismatchForTest,
@@ -30,11 +30,7 @@ import {
   clearInitialRscEntries,
   getInitialRscEntry,
 } from '../src/minimal/client-utils/initial-rsc-store.js';
-import {
-  clearRootCachedEtags,
-  getDefaultRootStore,
-  registerRootStore,
-} from '../src/minimal/client-utils/root-store.js';
+import { registerRootStore } from '../src/minimal/client-utils/root-store.js';
 import {
   Children_UNSTABLE as Children,
   Root_UNSTABLE as Root,
@@ -718,7 +714,15 @@ describe('minimal/client server actions', () => {
 
     expect(value).toBe('result');
     expect(container.textContent).toBe('B');
-    expect(getDefaultRootStore()?.etags).toEqual({ App: 'v' });
+    const request = vi.fn<typeof fetch>(async () => new Response('{}'));
+    vi.stubGlobal('fetch', request);
+    mocks.createFromFetch.mockResolvedValueOnce({ _value: 'again' });
+    await act(async () => {
+      await callServerRsc('actions#do', []);
+    });
+    expect(
+      new Headers(request.mock.lastCall![1]?.headers).get(ETAGS_HEADER),
+    ).toBe('{"App":"v"}');
 
     act(() => root.unmount());
   });
@@ -772,7 +776,6 @@ describe('minimal/client server actions', () => {
     const secondSetElements = vi.fn();
     const unregisterFirst = registerRootStore({
       setElements: firstSetElements,
-      etags: { App: 'first' },
       rscEnhancers: [],
       fetchRsc: vi.fn(),
     });
@@ -780,7 +783,6 @@ describe('minimal/client server actions', () => {
     const action = callServerRsc('actions#do', []);
     const unregisterSecond = registerRootStore({
       setElements: secondSetElements,
-      etags: { App: 'second' },
       rscEnhancers: [],
       fetchRsc: vi.fn(),
     });
@@ -808,7 +810,6 @@ describe('minimal/client server actions', () => {
     const secondSetElements = vi.fn();
     const unregisterFirst = registerRootStore({
       setElements: firstSetElements,
-      etags: { App: 'first' },
       rscEnhancers: [],
       fetchRsc: vi.fn(),
     });
@@ -817,7 +818,6 @@ describe('minimal/client server actions', () => {
     unregisterFirst();
     const unregisterSecond = registerRootStore({
       setElements: secondSetElements,
-      etags: { App: 'second' },
       rscEnhancers: [],
       fetchRsc: vi.fn(),
     });
@@ -829,32 +829,6 @@ describe('minimal/client server actions', () => {
       expect(secondSetElements).not.toHaveBeenCalled();
     } finally {
       unregisterSecond();
-    }
-  });
-
-  test('HMR clears cached etags from every mounted Root', () => {
-    const first = {
-      setElements: vi.fn(),
-      etags: { App: 'first' },
-      rscEnhancers: [],
-      fetchRsc: vi.fn(),
-    };
-    const second = {
-      setElements: vi.fn(),
-      etags: { App: 'second' },
-      rscEnhancers: [],
-      fetchRsc: vi.fn(),
-    };
-    const unregisterFirst = registerRootStore(first);
-    const unregisterSecond = registerRootStore(second);
-
-    try {
-      clearRootCachedEtags();
-      expect(first.etags).toEqual({});
-      expect(second.etags).toEqual({});
-    } finally {
-      unregisterSecond();
-      unregisterFirst();
     }
   });
 

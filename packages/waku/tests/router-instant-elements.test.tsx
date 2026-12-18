@@ -765,7 +765,9 @@ describe('instant element settlement', () => {
     });
 
     expect(view.container.textContent).toBe('S1P2B');
-    expect(getDefaultRootStore()?.etags).toEqual({ side: IMMUTABLE_ETAG });
+    expect(getDefaultRootStore()?.getCommittedEtags?.()).toEqual({
+      side: IMMUTABLE_ETAG,
+    });
     view.unmount();
   });
 
@@ -883,7 +885,9 @@ describe('instant element settlement', () => {
     });
 
     expect(view.container.textContent).toBe('page,lazy');
-    expect(getDefaultRootStore()?.etags).toEqual({ lazy: IMMUTABLE_ETAG });
+    expect(getDefaultRootStore()?.getCommittedEtags?.()).toEqual({
+      lazy: IMMUTABLE_ETAG,
+    });
     await act(async () => {
       payload.resolve({ page: 'P1' });
       await payload.promise;
@@ -924,7 +928,9 @@ describe('instant element settlement', () => {
     });
 
     expect(view.container.textContent).toBe('pinnedafter');
-    expect(getDefaultRootStore()?.etags).toEqual({ toString: 'pinned-v1' });
+    expect(getDefaultRootStore()?.getCommittedEtags?.()).toEqual({
+      toString: 'pinned-v1',
+    });
     view.unmount();
   });
 
