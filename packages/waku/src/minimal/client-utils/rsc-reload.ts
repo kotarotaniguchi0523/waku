@@ -49,7 +49,12 @@ export function reloadRsc(): void {
   const previous = dispatching;
   dispatching = true;
   try {
-    globalThis.__WAKU_RSC_RELOAD_LISTENERS__?.forEach((listener) => listener());
+    const listeners = globalThis.__WAKU_RSC_RELOAD_LISTENERS__;
+    listeners?.slice().forEach((listener) => {
+      if (listeners.includes(listener)) {
+        listener();
+      }
+    });
   } finally {
     dispatching = previous;
   }
@@ -82,7 +87,8 @@ export function registerRootRscReloadListener(
   options?: { replace?: boolean },
 ): Unregister {
   if (!options?.replace) {
-    return addRscReloadListener(listener);
+    // Each registration needs its own identity, even for the same callback.
+    return addRscReloadListener(() => listener());
   }
 
   const rootReload = rootReloads.get(store) ?? { mounted: false };
