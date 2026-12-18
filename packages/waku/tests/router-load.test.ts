@@ -5,6 +5,7 @@ import { ETAGS_ID } from '../src/lib/utils-isomorphic/etags.js';
 import { createBuildIdMismatchForTest } from '../src/minimal/client-runtime.js';
 import { adoptElements } from '../src/minimal/client-utils/element-etags.js';
 import type { FetchRsc } from '../src/minimal/client-utils/root-store.js';
+import { load, rejectOnAbort } from '../src/router/client-core-utils/load.js';
 import { getRouterCacheForTest } from '../src/router/client-core-utils/caches.js';
 import {
   HAS404_ID,
@@ -359,6 +360,43 @@ describe('load', () => {
     await expect(pendingB).resolves.toEqual({ type: 'aborted' });
     rejectFetch(createBuildIdMismatchForTest());
     await expect(pendingA).resolves.toMatchObject({ type: 'failed' });
+  });
+
+  it('rejectOnAbort preserves an unsignalled promise and rejects a pre-aborted one', async () => {
+    const promise = Promise.resolve('value');
+    expect(rejectOnAbort(promise, undefined)).toBe(promise);
+    const controller = new AbortController();
+    const reason = new Error('cancelled');
+    controller.abort(reason);
+    await expect(rejectOnAbort(promise, controller.signal)).rejects.toBe(
+      reason,
+    );
+  });
+
+  it('does not follow a non-404 HTTP error even with a custom 404', async () => {
+    const error = new Error('unavailable', {
+      cause: new Response(null, { status: 503 }),
+    });
+    fetchRsc.mockRejectedValue(error);
+    await expect(
+      cache.load(route('/next'), baseOpts({ has404: true })),
+    ).resolves.toMatchObject({
+      type: 'failed',
+      error,
+      follows: 0,
+    });
+    expect(fetchRsc).toHaveBeenCalledTimes(1);
+  });
+
+  it('cancels an empty payload but retains a symbol-only payload', async () => {
+    const opts = { signal: new AbortController().signal, has404: false };
+    await expect(load(async () => ({}), route('/next'), opts)).resolves.toEqual(
+      { type: 'aborted' },
+    );
+    const elements = { [Symbol('client')]: true };
+    await expect(
+      load(async () => elements, route('/next'), opts),
+    ).resolves.toMatchObject({ type: 'loaded', elements });
   });
 
   it('returns aborted when the signal is already aborted', async () => {

@@ -3,7 +3,12 @@ import { beforeEach, describe, expect, test, vi } from 'vitest';
 import {
   MAX_FOLLOWS_PER_NAVIGATION,
   decideRouteIntent,
+  getRouteIntentDecision,
 } from '../src/router/client-core-utils/route-follow.js';
+import {
+  HAS404_ID,
+  ROUTE_ID,
+} from '../src/router/isomorphic-utils/router-protocol.js';
 import { parseRoute } from '../src/router/client-core-utils/route-url.js';
 
 beforeEach(() => {
@@ -19,6 +24,64 @@ const redirect = (location: string, href = '/from', follows = 0) =>
   decideRouteIntent({ status: 307, location }, at(href, follows), options);
 
 describe('route intents', () => {
+  test('ignores absent and undefined intents, and propagates observation errors', () => {
+    const requested = at('/from');
+    expect(getRouteIntentDecision(undefined, {}, requested)).toBeUndefined();
+    expect(
+      getRouteIntentDecision({ value: undefined }, {}, requested),
+    ).toBeUndefined();
+    const error = new Error('intent failed');
+    expect(() => getRouteIntentDecision({ error }, {}, requested)).toThrow(
+      error,
+    );
+  });
+
+  test('requires custom 404 availability from either source', () => {
+    const requested = at('/missing?q=1');
+    const intent = { value: JSON.stringify({ status: 404 }) };
+    expect(() => getRouteIntentDecision(intent, {}, requested)).toThrow(
+      'Not Found',
+    );
+    try {
+      getRouteIntentDecision(intent, {}, requested);
+    } catch (error) {
+      expect((error as Error).cause).toMatchObject({ status: 404 });
+    }
+    const decision = {
+      type: 'follow',
+      target: { path: '/404', query: 'q=1', hash: '' },
+      url: requested.url,
+    };
+    expect(
+      getRouteIntentDecision(intent, { [HAS404_ID]: true }, requested),
+    ).toEqual(decision);
+    expect(getRouteIntentDecision(intent, {}, requested, true)).toEqual(
+      decision,
+    );
+    expect(
+      getRouteIntentDecision(intent, { [ROUTE_ID]: ['/404', ''] }, requested),
+    ).toBeUndefined();
+    expect(
+      getRouteIntentDecision(
+        { value: JSON.stringify({ status: 307, location: '/next' }) },
+        { [ROUTE_ID]: ['/404', ''] },
+        requested,
+      ),
+    ).toMatchObject({ type: 'follow', target: { path: '/next' } });
+  });
+
+  test('enforces the follow budget for observed intents', () => {
+    const intent = {
+      value: JSON.stringify({ status: 307, location: '/next' }),
+    };
+    expect(getRouteIntentDecision(intent, {}, at('/from', 19))).toMatchObject({
+      type: 'follow',
+    });
+    expect(() => getRouteIntentDecision(intent, {}, at('/from', 20))).toThrow(
+      'too many redirect or 404 follows',
+    );
+  });
+
   test('an app path retains its query and hash and restores the base path', () => {
     vi.stubEnv('WAKU_CONFIG_BASE_PATH', '/docs/');
     expect(redirect('/next?a=1#frag', '/docs/from')).toEqual({
@@ -52,6 +115,7 @@ describe('route intents', () => {
         error: expect.any(Error),
       });
       if (decision.type === 'stop') {
+        expect(String(decision.error)).toContain('cannot follow a redirect to');
         expect(String(decision.error)).not.toContain('user:pw');
       }
     },
