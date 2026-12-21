@@ -18,11 +18,17 @@ export type ConfigRegistry = ReturnType<typeof createConfigRegistry>;
 export function createConfigRegistry(
   getConfigs: () => Promise<Iterable<RuntimeConfig>>,
 ) {
-  let cachedConfigs: RuntimeConfig[] | undefined;
-  let cachedHas404 = false;
+  let cached:
+    | {
+        configs: RuntimeConfig[];
+        slices: SliceConfig[];
+        has404: boolean;
+      }
+    | undefined;
 
   const initialize = async () => {
     const configs = Array.from(await getConfigs());
+    const slices: SliceConfig[] = [];
     configs.forEach((item) => {
       if (item.type === 'route') {
         Object.keys(item.elements).forEach(assertNonReservedSlotId);
@@ -32,27 +38,24 @@ export function createConfigRegistry(
             `defineRouter: static slice "${item.id}" cannot have a pathSpec`,
           );
         }
+        slices.push(item);
       }
     });
-    cachedConfigs = configs;
-    cachedHas404 = configs.some(
+    const has404 = configs.some(
       (item) => item.type === 'route' && is404(item.pathSpec),
     );
+    cached = { configs, slices, has404 };
   };
 
-  const getAll = (): RuntimeConfig[] => {
-    if (!cachedConfigs) {
+  const getRegistry = () => {
+    if (!cached) {
       throw new Error('defineRouter: configs not initialized');
     }
-    return cachedConfigs;
+    return cached;
   };
 
-  const has404 = (): boolean => {
-    if (!cachedConfigs) {
-      throw new Error('defineRouter: configs not initialized');
-    }
-    return cachedHas404;
-  };
+  const getAll = () => getRegistry().configs;
+  const getSlices = () => getRegistry().slices;
 
   const findPathConfig = (routePath: string) => {
     const configs = getAll();
@@ -73,10 +76,7 @@ export function createConfigRegistry(
     | { sliceConfig: SliceConfig; params?: Record<string, string | string[]> }
     | undefined => {
     const slicePath = '/' + encodePath(sliceId);
-    for (const item of getAll()) {
-      if (item.type !== 'slice') {
-        continue;
-      }
+    for (const item of getSlices()) {
       if (item.id === sliceId) {
         return { sliceConfig: item };
       }
@@ -93,7 +93,8 @@ export function createConfigRegistry(
   return {
     initialize,
     getAll,
-    has404,
+    getSlices,
+    has404: () => getRegistry().has404,
     findPathConfig,
     findSliceConfig,
   };
