@@ -12,6 +12,7 @@ export function createSliceCache(fetchRsc: FetchRsc) {
   const fetchingSlices = new Map<string, SliceRequest>();
   const registeredLazySlices = new Set<string>();
   return {
+    clearInFlight: () => fetchingSlices.clear(),
     registerLazySlice: (id: string): void => {
       encodeSliceId(id);
       registeredLazySlices.add(id);

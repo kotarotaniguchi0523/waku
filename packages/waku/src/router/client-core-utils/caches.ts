@@ -43,6 +43,18 @@ export function createRscParams(query: string): URLSearchParams {
   return new URLSearchParams({ query });
 }
 
+const createStaticRoutes = () => {
+  const paths = new Set<string>();
+  const learnStaticFromElements = (elements: Elements): void => {
+    const route = getRouteFromElements(elements);
+    if (route && isStaticFromElements(elements)) {
+      paths.add(route.path);
+    }
+  };
+
+  return { paths, learnStaticFromElements };
+};
+
 const createRouterCache = (fetchRsc: FetchRsc) => {
   let intentObserver: RouteIntentObserver | undefined;
   const captureRouteIntentScope = (signal?: AbortSignal) =>
@@ -54,24 +66,19 @@ const createRouterCache = (fetchRsc: FetchRsc) => {
     return applyIntent?.(elements) ?? elements;
   };
   const manager = createPrefetchManager();
-  const staticRoutePaths = new Set<string>();
+  let staticRoutes = createStaticRoutes();
+  const { clearInFlight, ...slices } = createSliceCache(fetchRouteElements);
 
   const getPrefetchedElements = (route: RouteProps): Elements | undefined =>
     manager.getElements(encodeRequestedRoutePath(route.path));
 
   const canReuseStaticRoute = (route: RouteProps, elements: Elements) =>
-    staticRoutePaths.has(route.path) && getRouteSlotId(route.path) in elements;
-
-  const learnStaticFromElements = (elements: Elements): void => {
-    const route = getRouteFromElements(elements);
-    if (route && isStaticFromElements(elements)) {
-      staticRoutePaths.add(route.path);
-    }
-  };
+    staticRoutes.paths.has(route.path) &&
+    getRouteSlotId(route.path) in elements;
 
   return {
     fetchRsc: fetchRouteElements,
-    slices: createSliceCache(fetchRouteElements),
+    slices,
     captureRouteIntentScope,
     connectRouteIntentObserver(observer: RouteIntentObserver) {
       intentObserver = observer;
@@ -150,7 +157,10 @@ const createRouterCache = (fetchRsc: FetchRsc) => {
         opts,
       );
     },
-    learnStaticFromElements,
+    // A pending reload keeps the writer for the paths it started with.
+    get learnStaticFromElements() {
+      return staticRoutes.learnStaticFromElements;
+    },
     /**
      * Drops the prefetched responses that a navigation would reuse, except a
      * static route's own. What they taught about each route stays, as an etag
@@ -168,7 +178,8 @@ const createRouterCache = (fetchRsc: FetchRsc) => {
     },
     clearCaches: (): void => {
       manager.clear();
-      staticRoutePaths.clear();
+      clearInFlight();
+      staticRoutes = createStaticRoutes();
     },
   };
 };
