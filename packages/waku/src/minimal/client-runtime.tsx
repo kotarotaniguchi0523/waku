@@ -355,7 +355,7 @@ export function useMergeElements() {
         return Promise.resolve({});
       }
       const elements = Promise.resolve(data);
-      const recovered = elements.catch(() => ({}));
+      const recovered = elements.catch(createEmptyElements);
       store.setElements((prev) => merge(prev, recovered));
       return elements;
     },
@@ -379,6 +379,8 @@ export function useRegisterRscReloadListener() {
     [store],
   );
 }
+
+const createEmptyElements = (): Elements => ({});
 
 const publishEtags = (store: RootStore, elements: Promise<Elements>) => {
   let target: RootStore | undefined = store;
