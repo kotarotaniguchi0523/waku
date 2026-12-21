@@ -67,8 +67,8 @@ export function createConfiguredRouter(fns: {
     },
     getBuildElementIds: async () =>
       Promise.all(
-        registry.getSlices().flatMap((config) => {
-          if (!config.isStatic || config.pathSpec) {
+        registry.getAll().flatMap((config) => {
+          if (config.type !== 'slice' || !config.isStatic || config.pathSpec) {
             return [];
           }
           const id = getSliceSlotId(config.id);
