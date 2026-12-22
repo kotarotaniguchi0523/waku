@@ -1,41 +1,37 @@
 import react from '@vitejs/plugin-react';
-import type { Plugin, PluginOption } from 'vite';
+import type { PluginOption } from 'vite';
 import type { Config } from '../../config.js';
 
-export function getDefaultPlugins(
+const resolvePluginNames = (
   plugins: PluginOption[],
-  ourPlugins: (Plugin | Plugin[])[] = [],
-): PluginOption[] {
-  const names = new Set<string>();
-  const resolveDefaults = (plugins: PluginOption[]): PluginOption[] | Promise<PluginOption[]> => {
-    const pending = [...plugins];
-    const promises: Promise<PluginOption>[] = [];
-    while (pending.length) {
-      const plugin = pending.pop();
-      if (Array.isArray(plugin)) {
-        plugin.forEach((item) => pending.push(item));
-      } else if (plugin && 'then' in plugin && typeof plugin.then === 'function') {
-        promises.push(plugin);
-      } else if (plugin && 'name' in plugin) {
-        names.add(plugin.name);
-      }
+  names = new Set<string>(),
+): Set<string> | Promise<Set<string>> => {
+  const pending = [...plugins];
+  const promises: Promise<PluginOption>[] = [];
+  while (pending.length) {
+    const plugin = pending.pop();
+    if (Array.isArray(plugin)) {
+      plugin.forEach((item) => pending.push(item));
+    } else if (plugin && 'then' in plugin && typeof plugin.then === 'function') {
+      promises.push(plugin);
+    } else if (plugin && 'name' in plugin) {
+      names.add(plugin.name);
     }
-    if (promises.length) {
-      return Promise.all(promises).then(resolveDefaults);
-    }
-    const defaults = ourPlugins.filter(
-      (plugin) => Array.isArray(plugin) || !names.has(plugin.name),
-    );
-    if (![...names].some((name) => name.startsWith('vite:react'))) {
-      defaults.unshift(react());
-    }
-    return defaults;
-  };
-  const defaults = resolveDefaults(plugins);
-  return Array.isArray(defaults) ? defaults : [defaults];
+  }
+  return promises.length
+    ? Promise.all(promises).then((resolved) => resolvePluginNames(resolved, names))
+    : names;
+};
+
+export function resolveExtraPlugins(config: Required<Config>) {
+  const plugins = [...(config.vite?.plugins ?? [])];
+  const names = resolvePluginNames(plugins);
+  const getReactPlugins = (names: Set<string>) =>
+    [...names].some((name) => name.startsWith('vite:react')) ? [] : [react()];
+  plugins.push(...(names instanceof Set ? getReactPlugins(names) : [names.then(getReactPlugins)]));
+  return { plugins, names };
 }
 
 export function extraPlugins(config: Required<Config>): PluginOption {
-  const plugins = config.vite?.plugins ?? [];
-  return [...plugins, ...getDefaultPlugins(plugins)];
+  return resolveExtraPlugins(config).plugins;
 }

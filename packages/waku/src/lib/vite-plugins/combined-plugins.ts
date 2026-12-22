@@ -1,5 +1,5 @@
 import rsc from '@vitejs/plugin-rsc';
-import type { PluginOption } from 'vite';
+import type { Plugin, PluginOption } from 'vite';
 import type { Config } from '../../config.js';
 import { runPreviewServer } from '../vite-rsc/preview.js';
 import { adapterAliasPlugin } from './adapter-alias.js';
@@ -8,7 +8,7 @@ import { appEntriesPlugin } from './app-entries.js';
 import { buildIdPlugin } from './build-id.js';
 import { buildMetadataPlugin } from './build-metadata.js';
 import { environmentsPlugin } from './environments.js';
-import { getDefaultPlugins } from './extra-plugins.js';
+import { resolveExtraPlugins } from './extra-plugins.js';
 import { fsRouterTypegenPlugin } from './fs-router-typegen.js';
 import { htmlShellPlugin } from './html-shell.js';
 import { htmlTransformPlugin } from './html-transform.js';
@@ -19,6 +19,9 @@ import { rscDevtoolsPlugin } from './rsc-devtools.js';
 import { scanClientPlugin } from './scan-client.js';
 import { staticBuildPlugin } from './static-build.js';
 import { virtualConfigPlugin } from './virtual-config.js';
+
+const excludeOverriddenPlugins = (names: Set<string>, plugins: (Plugin | Plugin[])[]) =>
+  plugins.filter((plugin) => Array.isArray(plugin) || !names.has(plugin.name));
 
 export function combinedPlugins(config: Required<Config>): PluginOption {
   const ourPlugins = [
@@ -48,6 +51,11 @@ export function combinedPlugins(config: Required<Config>): PluginOption {
     htmlTransformPlugin(),
     fsRouterTypegenPlugin({ srcDir: config.srcDir }),
   ];
-  const plugins = [...(config.vite?.plugins ?? [])];
-  return [plugins, ...getDefaultPlugins(plugins, ourPlugins)];
+  const { plugins, names } = resolveExtraPlugins(config);
+  return [
+    plugins,
+    ...(names instanceof Set
+      ? excludeOverriddenPlugins(names, ourPlugins)
+      : [names.then((resolved) => excludeOverriddenPlugins(resolved, ourPlugins))]),
+  ];
 }
