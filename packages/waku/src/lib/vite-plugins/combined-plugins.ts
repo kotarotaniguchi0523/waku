@@ -1,5 +1,5 @@
 import rsc from '@vitejs/plugin-rsc';
-import type { PluginOption } from 'vite';
+import type { Plugin, PluginOption } from 'vite';
 import type { Config } from '../../config.js';
 import { runPreviewServer } from '../vite-rsc/preview.js';
 import { adapterAliasPlugin } from './adapter-alias.js';
@@ -19,6 +19,11 @@ import { rscDevtoolsPlugin } from './rsc-devtools.js';
 import { scanClientPlugin } from './scan-client.js';
 import { staticBuildPlugin } from './static-build.js';
 import { virtualConfigPlugin } from './virtual-config.js';
+
+const excludeOverriddenPlugins = (plugins: Plugin[], ourPlugins: (Plugin | Plugin[])[]) =>
+  ourPlugins.filter(
+    (plugin) => Array.isArray(plugin) || !plugins.some((p) => p.name === plugin.name),
+  );
 
 /** User plugins replace built-in Waku plugins of the same name. */
 export async function combinedPlugins(config: Required<Config>): Promise<PluginOption[]> {
@@ -50,10 +55,5 @@ export async function combinedPlugins(config: Required<Config>): Promise<PluginO
     fsRouterTypegenPlugin({ srcDir: config.srcDir }),
   ];
   const plugins = await extraPlugins(config);
-  return [
-    plugins,
-    ...ourPlugins.filter(
-      (plugin) => Array.isArray(plugin) || !plugins.some((p) => p.name === plugin.name),
-    ),
-  ];
+  return [plugins, ...excludeOverriddenPlugins(plugins, ourPlugins)];
 }
