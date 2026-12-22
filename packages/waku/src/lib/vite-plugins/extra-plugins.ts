@@ -2,46 +2,37 @@ import react from '@vitejs/plugin-react';
 import type { Plugin, PluginOption } from 'vite';
 import type { Config } from '../../config.js';
 
-const resolvePluginNames = (
-  plugins: PluginOption[],
-  names = new Set<string>(),
-): Set<string> | Promise<Set<string>> => {
-  const pending = [...plugins];
-  const promises: Promise<PluginOption>[] = [];
-  while (pending.length) {
-    const plugin = pending.pop();
-    if (Array.isArray(plugin)) {
-      for (const item of plugin) {
-        pending.push(item);
-      }
-    } else if (!plugin) {
-      continue;
-    } else if ('then' in plugin && typeof plugin.then === 'function') {
-      promises.push(plugin);
-    } else if ('name' in plugin) {
-      names.add(plugin.name);
-    }
-  }
-  return promises.length
-    ? Promise.all(promises).then((resolved) => resolvePluginNames(resolved, names))
-    : names;
-};
-
 export function getDefaultPlugins(
   plugins: PluginOption[],
   ourPlugins: (Plugin | Plugin[])[] = [],
 ): PluginOption[] {
-  const names = resolvePluginNames(plugins);
-  const selectDefaults = (pluginNames: Set<string>) => {
+  const names = new Set<string>();
+  const resolveDefaults = (plugins: PluginOption[]): PluginOption[] | Promise<PluginOption[]> => {
+    const pending = [...plugins];
+    const promises: Promise<PluginOption>[] = [];
+    while (pending.length) {
+      const plugin = pending.pop();
+      if (Array.isArray(plugin)) {
+        plugin.forEach((item) => pending.push(item));
+      } else if (plugin && 'then' in plugin && typeof plugin.then === 'function') {
+        promises.push(plugin);
+      } else if (plugin && 'name' in plugin) {
+        names.add(plugin.name);
+      }
+    }
+    if (promises.length) {
+      return Promise.all(promises).then(resolveDefaults);
+    }
     const defaults = ourPlugins.filter(
-      (plugin) => Array.isArray(plugin) || !pluginNames.has(plugin.name),
+      (plugin) => Array.isArray(plugin) || !names.has(plugin.name),
     );
-    if (![...pluginNames].some((name) => name.startsWith('vite:react'))) {
+    if (![...names].some((name) => name.startsWith('vite:react'))) {
       defaults.unshift(react());
     }
     return defaults;
   };
-  return names instanceof Set ? selectDefaults(names) : [names.then(selectDefaults)];
+  const defaults = resolveDefaults(plugins);
+  return Array.isArray(defaults) ? defaults : [defaults];
 }
 
 export function extraPlugins(config: Required<Config>): PluginOption {
