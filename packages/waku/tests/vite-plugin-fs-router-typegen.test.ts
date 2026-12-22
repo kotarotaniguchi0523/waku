@@ -2,7 +2,8 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { parse } from 'vite';
+import react from '@vitejs/plugin-react';
+import { parse, resolveConfig as resolveViteConfig } from 'vite';
 import { describe, expect, test, vi } from 'vitest';
 import { resolveConfig } from '../src/lib/utils-build/config.js';
 import { combinedPlugins } from '../src/lib/vite-plugins/combined-plugins.js';
@@ -141,22 +142,21 @@ import type { getConfig as File_ØnéTwoThree_getConfig } from './pages/øné_tw
     ).toMatchInlineSnapshot(`false`);
   });
 
-  test('skips built-in Waku plugin when user plugin overrides it', async () => {
-    const pluginName = 'waku:vite-plugins:build-id';
-    const plugins = combinedPlugins(
+  test.each(['sync', 'async'])('uses %s user plugins instead of defaults', async (kind) => {
+    const plugin = { name: 'waku:vite-plugins:build-id' };
+    const plugins = [react({ jsxRuntime: 'classic' }), plugin];
+    const combined = combinedPlugins(
       resolveConfig({
         vite: {
-          plugins: [{ name: pluginName }],
+          plugins: [kind === 'async' ? Promise.resolve(plugins) : plugins],
         },
       }),
     );
-    const flatPlugins = [plugins].flat(2);
-    expect(
-      flatPlugins.filter(
-        (plugin) =>
-          plugin && typeof plugin === 'object' && 'name' in plugin && plugin.name === pluginName,
-      ),
-    ).toHaveLength(1);
+    expect(Array.isArray(combined)).toBe(true);
+    const config = await resolveViteConfig({ configFile: false, plugins: [combined] }, 'serve');
+    expect(config.plugins.filter((item) => item.name === plugin.name)).toEqual([plugin]);
+    expect(config.plugins.filter((item) => item.name === 'vite:react-babel')).toHaveLength(1);
+    expect(config.oxc).toMatchObject({ jsx: { runtime: 'classic' } });
   });
 
   test('returns undefined when there are no page files to scan', async () => {
