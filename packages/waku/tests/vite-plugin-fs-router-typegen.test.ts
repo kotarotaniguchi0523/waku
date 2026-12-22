@@ -2,7 +2,8 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { parse } from 'vite';
+import react from '@vitejs/plugin-react';
+import { parse, resolveConfig as resolveViteConfig } from 'vite';
 import { describe, expect, test, vi } from 'vitest';
 import { resolveConfig } from '../src/lib/utils-build/config.js';
 import { combinedPlugins } from '../src/lib/vite-plugins/combined-plugins.js';
@@ -141,22 +142,27 @@ import type { getConfig as File_ØnéTwoThree_getConfig } from './pages/øné_tw
     ).toMatchInlineSnapshot(`false`);
   });
 
-  test('skips built-in Waku plugin when user plugin overrides it', async () => {
+  test.each(['sync', 'async', 'mixed'])('uses %s user plugin overrides', async (kind) => {
     const pluginName = 'waku:vite-plugins:build-id';
-    const plugins = combinedPlugins(
-      resolveConfig({
-        vite: {
-          plugins: [{ name: pluginName }],
-        },
-      }),
-    );
-    const flatPlugins = [plugins].flat(2);
-    expect(
-      flatPlugins.filter(
-        (plugin) =>
-          plugin && typeof plugin === 'object' && 'name' in plugin && plugin.name === pluginName,
-      ),
-    ).toHaveLength(1);
+    const plugin = { name: pluginName };
+    const plugins = [react({ jsxRuntime: 'classic' }), plugin];
+    const userPlugins = [kind === 'async' ? Promise.resolve(plugins) : plugins];
+    if (kind === 'mixed') {
+      plugin.name = 'pending-name';
+      userPlugins.push(
+        Promise.resolve().then(() => {
+          plugin.name = pluginName;
+          return [];
+        }),
+      );
+    }
+    const combined = combinedPlugins(resolveConfig({ vite: { plugins: userPlugins } }));
+    expect(Array.isArray(combined)).toBe(true);
+    expect([combined].flat(2).some((item) => item instanceof Promise)).toBe(kind !== 'sync');
+    const config = await resolveViteConfig({ configFile: false, plugins: [combined] }, 'serve');
+    expect(config.plugins.filter((item) => item.name === pluginName)).toEqual([plugin]);
+    expect(config.plugins.filter((item) => item.name === 'vite:react-babel')).toHaveLength(1);
+    expect(config.oxc).toMatchObject({ jsx: { runtime: 'classic' } });
   });
 
   test('returns undefined when there are no page files to scan', async () => {
