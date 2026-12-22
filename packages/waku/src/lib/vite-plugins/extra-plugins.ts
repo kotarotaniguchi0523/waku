@@ -26,9 +26,13 @@ const resolvePluginNames = (
 export function resolveExtraPlugins(config: Required<Config>) {
   const plugins = [...(config.vite?.plugins ?? [])];
   const names = resolvePluginNames(plugins);
-  const getReactPlugins = (names: Set<string>) =>
-    [...names].some((name) => name.startsWith('vite:react')) ? [] : [react()];
-  plugins.push(...(names instanceof Set ? getReactPlugins(names) : [names.then(getReactPlugins)]));
+  const getReactPlugins = (pluginNames: Set<string>) =>
+    [...pluginNames].some((name) => name.startsWith('vite:react')) ? [] : [react()];
+  if (names instanceof Set) {
+    plugins.push(...getReactPlugins(names));
+  } else {
+    plugins.push(names.then(getReactPlugins));
+  }
   return { plugins, names };
 }
 

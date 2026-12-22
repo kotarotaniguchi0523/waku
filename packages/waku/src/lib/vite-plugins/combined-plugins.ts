@@ -52,10 +52,8 @@ export function combinedPlugins(config: Required<Config>): PluginOption {
     fsRouterTypegenPlugin({ srcDir: config.srcDir }),
   ];
   const { plugins, names } = resolveExtraPlugins(config);
-  return [
-    plugins,
-    ...(names instanceof Set
-      ? excludeOverriddenPlugins(names, ourPlugins)
-      : [names.then((resolved) => excludeOverriddenPlugins(resolved, ourPlugins))]),
-  ];
+  if (names instanceof Set) {
+    return [plugins, ...excludeOverriddenPlugins(names, ourPlugins)];
+  }
+  return [plugins, names.then((resolved) => excludeOverriddenPlugins(resolved, ourPlugins))];
 }
