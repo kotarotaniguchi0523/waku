@@ -479,6 +479,15 @@ describe('unstable_buildElements', () => {
     expect(etags).toEqual({ changed: 'v2', immut: IMMUTABLE_ETAG, stale: '' });
   });
 
+  it('ignores inherited client etags', async () => {
+    const { elements, etags } = await buildElements(Object.create({ inherited: 'v1' }), {
+      constructor: { render: () => 'el' },
+      inherited: { getEtag: async () => 'v1', render: () => 'el' },
+    });
+    expect(elements).toEqual({ constructor: 'el', inherited: 'el' });
+    expect(etags).toEqual({ inherited: 'v1' });
+  });
+
   it('drops empty or invalid getEtag results server-side (no etag, not the clear sentinel)', async () => {
     const render = () => Promise.resolve('el');
     const { elements, etags } = await buildElements(
