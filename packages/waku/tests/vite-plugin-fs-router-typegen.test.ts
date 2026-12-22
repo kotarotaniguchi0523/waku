@@ -142,19 +142,25 @@ import type { getConfig as File_ØnéTwoThree_getConfig } from './pages/øné_tw
     ).toMatchInlineSnapshot(`false`);
   });
 
-  test.each(['sync', 'async'])('uses %s user plugins instead of defaults', async (kind) => {
-    const plugin = { name: 'waku:vite-plugins:build-id' };
+  test.each(['sync', 'async', 'mixed'])('uses %s user plugin overrides', async (kind) => {
+    const pluginName = 'waku:vite-plugins:build-id';
+    const plugin = { name: pluginName };
     const plugins = [react({ jsxRuntime: 'classic' }), plugin];
-    const combined = combinedPlugins(
-      resolveConfig({
-        vite: {
-          plugins: [kind === 'async' ? Promise.resolve(plugins) : plugins],
-        },
-      }),
-    );
+    const userPlugins = [kind === 'async' ? Promise.resolve(plugins) : plugins];
+    if (kind === 'mixed') {
+      plugin.name = 'pending-name';
+      userPlugins.push(
+        Promise.resolve().then(() => {
+          plugin.name = pluginName;
+          return [];
+        }),
+      );
+    }
+    const combined = combinedPlugins(resolveConfig({ vite: { plugins: userPlugins } }));
     expect(Array.isArray(combined)).toBe(true);
+    expect([combined].flat(2).some((item) => item instanceof Promise)).toBe(kind !== 'sync');
     const config = await resolveViteConfig({ configFile: false, plugins: [combined] }, 'serve');
-    expect(config.plugins.filter((item) => item.name === plugin.name)).toEqual([plugin]);
+    expect(config.plugins.filter((item) => item.name === pluginName)).toEqual([plugin]);
     expect(config.plugins.filter((item) => item.name === 'vite:react-babel')).toHaveLength(1);
     expect(config.oxc).toMatchObject({ jsx: { runtime: 'classic' } });
   });

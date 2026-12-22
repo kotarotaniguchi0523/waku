@@ -1,10 +1,10 @@
 import react from '@vitejs/plugin-react';
-import type { PluginOption } from 'vite';
+import type { Plugin, PluginOption } from 'vite';
 import type { Config } from '../../config.js';
 
 const resolvePluginNames = (
   plugins: PluginOption[],
-  names = new Set<string>(),
+  resolvedPlugins: Plugin[] = [],
 ): Set<string> | Promise<Set<string>> => {
   const pending = [...plugins];
   const promises: Promise<PluginOption>[] = [];
@@ -15,12 +15,12 @@ const resolvePluginNames = (
     } else if (plugin && 'then' in plugin && typeof plugin.then === 'function') {
       promises.push(plugin);
     } else if (plugin && 'name' in plugin) {
-      names.add(plugin.name);
+      resolvedPlugins.push(plugin);
     }
   }
   return promises.length
-    ? Promise.all(promises).then((resolved) => resolvePluginNames(resolved, names))
-    : names;
+    ? Promise.all(promises).then((resolved) => resolvePluginNames(resolved, resolvedPlugins))
+    : new Set(resolvedPlugins.map((plugin) => plugin.name));
 };
 
 export function resolveExtraPlugins(config: Required<Config>) {
