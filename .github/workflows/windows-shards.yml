@@ -1,0 +1,125 @@
+name: Windows IPv6 shard weights
+on:
+  push:
+    branches: [bench/firefox-loopback-1225]
+    paths: [.github/workflows/windows-shards.yml]
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+          ref: ${{ inputs.ref || '' }}
+      - uses: pnpm/action-setup@0e279bb959325dab635dd2c09392533439d90093 # v6.0.8
+      - uses: actions/setup-node@48b55a011bda9f5d6aeb4c2d9c7362e8dae4041e # v6.4.0
+        with:
+          node-version: 'lts/*'
+          cache: ${{ !inputs.react_version && 'pnpm' || '' }}
+      - run: pnpm install
+      - run: pnpm run compile
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: create-waku
+          path: |
+            packages/create-waku
+            !packages/create-waku/node_modules
+          if-no-files-found: error
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: waku
+          path: |
+            packages/waku
+            !packages/waku/node_modules
+          if-no-files-found: error
+
+  e2e:
+    name: Windows ${{ matrix.profile }} (${{ matrix.shared }}/4)
+    needs:
+      - build
+    strategy:
+      fail-fast: false
+      matrix:
+        shared: [1, 2, 3, 4]
+        shardTotal: [4]
+        target:
+          - name: windows-node-26
+            os: windows-latest
+            version: 26.0.0
+            suite: full-matrix
+        profile: [equal, weighted]
+
+    runs-on: ${{ matrix.target.os }}
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+          ref: ${{ inputs.ref || '' }}
+      - uses: pnpm/action-setup@0e279bb959325dab635dd2c09392533439d90093 # v6.0.8
+      - uses: actions/setup-node@48b55a011bda9f5d6aeb4c2d9c7362e8dae4041e # v6.4.0
+        with:
+          node-version: ${{ matrix.target.version }}
+          cache: ${{ !inputs.react_version && 'pnpm' || '' }}
+      - if: runner.os == 'Windows'
+        run: choco install yq -y
+      - run: pnpm install
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: create-waku
+          path: packages/create-waku
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: waku
+          path: packages/waku
+      - name: Install Playwright
+        id: install-playwright
+        uses: ./.github/actions/playwright
+      - name: Enable Happy Eyeballs for Firefox
+        shell: bash
+        run: |
+          node --input-type=module <<'JS'
+          import fs from 'node:fs';
+          const file = 'playwright.config.ts';
+          const source = fs.readFileSync(file, 'utf8');
+          const key = "...devices['Desktop Firefox']";
+          if (source.split(key).length !== 2) throw Error('Expected one Firefox project');
+          fs.writeFileSync(file, source.replace(key, key + ", launchOptions: { firefoxUserPrefs: { 'network.http.happy_eyeballs_enabled': true, 'network.http.happy_eyeballs_upgrade_enabled': true } }"));
+          JS
+          git diff -- playwright.config.ts
+      - name: Pin Firefox Waku listeners and test URLs to IPv6
+        shell: bash
+        run: |
+          node --input-type=module <<'JS'
+          import fs from 'node:fs';
+          const specs = ['create-pages', 'fs-router', 'route-intent-references', 'rsc-basic', 'ssr-basic', 'typescript-template', 'weak-promise'];
+          for (const name of specs) {
+            const file = 'e2e/' + name + '.spec.ts';
+            const source = fs.readFileSync(file, 'utf8');
+            const updated = source.replaceAll('http://localhost:', 'http://${test.info().project.name.startsWith("firefox-") ? "[::1]" : "localhost"}:');
+            if (source === updated) throw Error(file);
+            fs.writeFileSync(file, updated);
+          }
+          const file = 'e2e/utils.ts';
+          const source = fs.readFileSync(file,'utf8');
+          const key = "const portFlag = options?.portFlag ?? '-p';";
+          if (!source.includes(key)) throw Error('Missing port flag');
+          fs.writeFileSync(file, source.replace(key, `
+              const useIPv6 = test.info().project.name.startsWith('firefox-') && mode !== 'STATIC' && !options?.portFlag && !options?.cmd;
+              const portFlag = options?.portFlag ?? (useIPv6 ? '--host ::1 -p' : '-p');
+              if (useIPv6) console.log('IPv6 listener', fixtureName, mode, portFlag);
+          `));
+          JS
+          git diff --stat
+      - run: pnpm exec playwright test --shard=$SHARD/$SHARD_TOTAL
+        shell: bash
+        timeout-minutes: 30
+        env:
+          PWTEST_SHARD_WEIGHTS: ${{ matrix.profile == 'weighted' && '2:3:2:3' || '1:1:1:1' }}
+          SHARD: ${{ matrix.shared }}
+          SHARD_TOTAL: ${{ matrix.shardTotal }}
+          E2E_SUITE: ${{ matrix.target.suite }}
+          TEMP_DIR: ${{ runner.temp }}
+          VITE_EXPERIMENTAL_WAKU_ROUTER: true
