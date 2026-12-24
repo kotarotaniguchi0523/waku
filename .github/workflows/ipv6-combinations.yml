@@ -1,0 +1,71 @@
+name: Firefox IPv6 combinations
+on:
+  push:
+    branches: [bench/firefox-loopback-1225]
+    paths: [.github/workflows/ipv6-combinations.yml]
+permissions: {}
+jobs:
+  probe:
+    runs-on: windows-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/setup-node@48b55a011bda9f5d6aeb4c2d9c7362e8dae4041e
+        with:
+          node-version: 26.0.0
+      - run: npm install --ignore-scripts --no-audit --no-fund playwright@1.66.0
+      - run: npx playwright install firefox
+      - shell: bash
+        run: |
+          node --input-type=module <<'JS'
+          import { firefox } from 'playwright';
+          import { createServer } from 'node:http';
+          import { createHash } from 'node:crypto';
+          import { once } from 'node:events';
+          import { lookup } from 'node:dns/promises';
+          console.log(await lookup('localhost',{all:true}));
+          const prefs={'network.http.happy_eyeballs_enabled':true,'network.http.happy_eyeballs_upgrade_enabled':true};
+          const cases = [
+           ['happy','localhost','localhost',true],
+           ['fixed','::1','[::1]',false],
+           ['happyFixed','::1','[::1]',true],
+           ['happyBind','::1','localhost',true],
+           ['bind','::1','localhost',false],
+           ['default','localhost','localhost',false]
+          ];
+          const browsers = await Promise.all([firefox.launch(),firefox.launch({firefoxUserPrefs:prefs})]);
+          try {
+           for (let i=0;i<21;i++){
+           const order=cases.slice(i%6).concat(cases.slice(0,i%6));
+           if(i%2) order.reverse();
+           for (const [label,bind,host,he] of order){
+           if (!he && host==='localhost' && i>=5) continue;
+           const browser=browsers[Number(he)];
+           const server=createServer((req,res)=>{res.setHeader('Content-Type','text/html');res.end('<p>ok</p>')});
+           server.on('upgrade',(req,socket)=>{
+           const key=createHash('sha1').update(req.headers['sec-websocket-key']+'258EAFA5-E914-47DA-95CA-C5AB0DC85B11').digest('base64');
+           socket.on('error',()=>{});
+           socket.write(['HTTP/1.1 101 Switching Protocols','Connection: Upgrade','Upgrade: websocket','Sec-WebSocket-Accept: '+key,'',''].join('\r\n'));
+           });
+           const page=await browser.newPage();
+           try {
+           server.listen(0,bind);
+           await once(server,'listening');
+           const {address,port}=server.address();
+           await page.goto('http://'+host+':'+port,{timeout:15000});
+           const metrics=await page.evaluate(async()=>{
+           const nav=performance.getEntriesByType('navigation')[0];
+           const start=performance.now();
+           const ws=await new Promise((resolve,reject)=>{
+           const sock=new WebSocket('ws://'+location.host);
+           sock.onopen=()=>{resolve(performance.now()-start);sock.close()};
+           sock.onerror=()=>reject(Error('websocket'));
+           setTimeout(()=>reject(Error('timeout')),12000);
+           });
+           return [nav.responseStart,nav.connectEnd-nav.connectStart,ws].map(Math.round);
+           });
+           console.log('SAMPLE '+JSON.stringify({label,i,address,metrics,version:browser.version()}));
+           } finally {await page.close();server.close()}
+           }
+            }
+          } finally {await Promise.all(browsers.map(b=>b.close()))}
+          JS
