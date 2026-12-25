@@ -1,0 +1,127 @@
+name: Windows flaky test investigation
+on:
+  push:
+    branches: [bench/firefox-loopback-1225]
+    paths: [.github/workflows/windows-flake-probe.yml]
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+          ref: ${{ inputs.ref || '' }}
+      - uses: pnpm/action-setup@0e279bb959325dab635dd2c09392533439d90093 # v6.0.8
+      - uses: actions/setup-node@48b55a011bda9f5d6aeb4c2d9c7362e8dae4041e # v6.4.0
+        with:
+          node-version: 'lts/*'
+          cache: ${{ !inputs.react_version && 'pnpm' || '' }}
+      - run: pnpm install
+      - run: pnpm run compile
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: create-waku
+          path: |
+            packages/create-waku
+            !packages/create-waku/node_modules
+          if-no-files-found: error
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: waku
+          path: |
+            packages/waku
+            !packages/waku/node_modules
+          if-no-files-found: error
+
+  e2e:
+    name: Windows ${{ matrix.project }}
+    needs:
+      - build
+    strategy:
+      fail-fast: false
+      matrix:
+        project: [chromium-prd, firefox-dev]
+    runs-on: windows-latest
+    env:
+      E2E_SUITE: full-matrix
+      VITE_EXPERIMENTAL_WAKU_ROUTER: true
+      PROJECT: ${{ matrix.project }}
+
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+          ref: ${{ inputs.ref || '' }}
+      - uses: pnpm/action-setup@0e279bb959325dab635dd2c09392533439d90093 # v6.0.8
+      - uses: actions/setup-node@48b55a011bda9f5d6aeb4c2d9c7362e8dae4041e # v6.4.0
+        with:
+          node-version: 26.0.0
+          cache: ${{ !inputs.react_version && 'pnpm' || '' }}
+      - if: runner.os == 'Windows'
+        run: choco install yq -y
+      - run: pnpm install
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: create-waku
+          path: packages/create-waku
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: waku
+          path: packages/waku
+      - name: Install selected browser
+        shell: bash
+        run: pnpm exec playwright install --with-deps "${PROJECT%-*}"
+      - name: Instrument tests
+        shell: bash
+        run: |
+          node --input-type=module <<'JS'
+          import fs from 'node:fs';
+          function edit(file,pairs) {
+           let s=fs.readFileSync(file,'utf8');
+           for(const [a,b] of pairs){if(!s.includes(a))throw Error(a);s=s.replace(a,b)}
+           fs.writeFileSync(file,s);
+          }
+          edit('e2e/utils.ts',[
+           ['const port = await getAvailablePort();','const port = await getAvailablePort(); const began=Date.now();'],
+           ['await waitForPortReady(port);','await waitForPortReady(port); console.log("TCP_READY",mode,port,cp.pid,Date.now()-began,cp.exitCode);'],
+           ['await terminate(cp);','const stopping=Date.now(); console.log("STOP",mode,port,cp.exitCode); await terminate(cp); console.log("KILL_DONE",port,Date.now()-stopping);'],
+           ['await waitForPortClosed(port);','await waitForPortClosed(port); console.log("CLOSED",port,Date.now()-stopping);']
+          ]);
+          edit('e2e/create-pages.spec.ts',[
+           ['const response = await request.get(`http://localhost:${port}/no-ssr`);','const sent=Date.now(); console.log("HTTP_START",port); const response=await request.get(`http://localhost:${port}/no-ssr`); console.log("HTTP_END",port,response.status(),Date.now()-sent);']
+          ]);
+          edit('playwright.config.ts',[
+           ["...devices['Desktop Firefox']", "...devices['Desktop Firefox'], ...(process.env.HAPPY==='on'?{ launchOptions:{firefoxUserPrefs:{'network.http.happy_eyeballs_enabled':true,'network.http.happy_eyeballs_upgrade_enabled':true}}}:{})"]
+          ]);
+          const marker="unmounting the default Root restores the previous HMR target";
+          const file='e2e/rsc-basic.spec.ts';
+          const src=fs.readFileSync(file,'utf8');
+          const block=src.slice(src.indexOf(marker),src.indexOf("await page.getByTestId('unmount-second-root').click()",src.indexOf(marker)));
+          if(!block.includes('first-root')||!block.includes('page.goto'))throw Error('block');
+          edit(file,[[block,block.replace('await page.goto',`
+           const start=Date.now();
+           const stamp=(kind:string)=>console.log('ROOT_TIMING',process.env.HAPPY,test.info().repeatEachIndex,kind,Date.now()-start);
+           page.on('console',msg=>{if(msg.text().includes('[vite] connecting'))stamp('connecting');if(msg.text().includes('[vite] connected'))stamp('connected')});
+           page.on('pageerror',e=>console.log('ROOT_ERROR',e.message));
+           page.on('response',r=>{if(r.url().includes('/RSC/')) stamp('RSC-'+r.status())});
+           await page.goto`).replace("await expect(page.getByTestId('first-root'))","stamp('goto'); await expect(page.getByTestId('first-root'))").replace("await expect(page.getByTestId('second-root'))","stamp('first'); await expect(page.getByTestId('second-root'))")+"stamp('second');\n"]]);
+          JS
+      - name: Repeat original scenarios
+        env:
+          TEMP_DIR: ${{ runner.temp }}
+        shell: bash
+        timeout-minutes: 20
+        run: |
+          if [[ "$PROJECT" == chromium-prd ]]; then
+            pnpm exec playwright test create-pages.spec.ts --project=chromium-prd --grep 'create-pages STATIC no ssr( @prd|$)' --repeat-each=12
+          else
+            result=0
+            for flag in off on on off; do
+              echo "BLOCK $flag"
+              HAPPY="$flag" pnpm exec playwright test rsc-basic.spec.ts --project=firefox-dev --grep 'unmounting the default Root restores the previous HMR target' --repeat-each=5 || result=1
+            done
+            exit "$result"
+          fi
