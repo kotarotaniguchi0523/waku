@@ -96,25 +96,13 @@ jobs:
           };
           const key="...devices['Desktop Firefox']";
           patch('playwright.config.ts',[[key,key+", launchOptions: { firefoxUserPrefs: { 'network.http.happy_eyeballs_enabled': true, 'network.http.happy_eyeballs_upgrade_enabled': true } }"]]);
+          patch('.github/actions/playwright/action.yml',[
+            ['inputs:\n', "inputs:\n  browser:\n    description: Playwright browser to install\n    default: ''\n"],
+            ['key: playwright-', 'key: fixed-'+process.env.GITHUB_RUN_ID+'-'],
+            ["runner.os }}\n\n    - name: Install", "runner.os }}-"+'$'+"{{ inputs.browser || '' }}\n\n    - name: Install"],
+            ...['install --with-deps','install-deps'].map(cmd=>['      run: pnpm exec playwright '+cmd,'      env:\n        BROWSER: $'+'{{ inputs.browser }}\n      run: pnpm exec playwright install $'+'{BROWSER:+"$BROWSER"}'])
+          ]);
           JS
-          node -e 'require("node:fs").writeFileSync(".github/actions/playwright/action.yml",decodeURIComponent("name%3A%20Install%20Playwright%0Adescription%3A%20Install%20Playwright%20and%20dependencies%20with%20cache%0A%0A%23%20https%3A%2F%2Fgithub.com%2Fmicrosoft%2Fplaywright%2Fissues%2F7249%0A%0Ainputs%3A%0A%20%20browser%3A%0A%20%20%20%20description%3A%20Playwright%20browser%20to%20install%0A%20%20%20%20default%3A%20%27%27%0A%20%20working-directory%3A%0A%20%20%20%20description%3A%20Where%20to%20install%20Playwright%0A%20%20%20%20default%3A%20.%2F%0A%0Aoutputs%3A%0A%20%20version%3A%0A%20%20%20%20description%3A%20Installed%20version%20of%20Playwright%0A%20%20%20%20value%3A%20%24%7B%7B%20steps.version.outputs.version%20%7D%7D%0A%20%20cache-hit%3A%0A%20%20%20%20description%3A%20Whether%20cache%20for%20Playwright%20was%20found%0A%20%20%20%20value%3A%20%24%7B%7B%20steps.cache.outputs.cache-hit%20%7D%7D%0A%0Aruns%3A%0A%20%20using%3A%20composite%0A%20%20steps%3A%0A%20%20%20%20-%20name%3A%20Get%20Playwright%20version%0A%20%20%20%20%20%20id%3A%20version%0A%20%20%20%20%20%20shell%3A%20bash%0A%20%20%20%20%20%20working-directory%3A%20%24%7B%7B%20inputs.working-directory%20%7D%7D%0A%20%20%20%20%20%20run%3A%20%7C%0A%20%20%20%20%20%20%20%20VERSION%3D%24(pnpm%20list%20%40playwright%2Ftest%20%7C%20grep%20%40playwright%2Ftest%20%7C%20sed%20%27s%2F%5B%5E0-9.%5D*%2F%2Fg%27)%0A%20%20%20%20%20%20%20%20echo%20%22Version%3A%20%24VERSION%22%0A%20%20%20%20%20%20%20%20echo%20%22PLAYWRIGHT_VERSION%3D%24VERSION%22%20%3E%3E%20%24GITHUB_ENV%0A%20%20%20%20%20%20%20%20echo%20%22version%3D%24VERSION%22%20%3E%3E%20%24GITHUB_OUTPUT%0A%0A%20%20%20%20-%20name%3A%20Put%20%24HOME%20in%20env%0A%20%20%20%20%20%20if%3A%20runner.os%20%3D%3D%20%27windows%27%0A%20%20%20%20%20%20shell%3A%20pwsh%0A%20%20%20%20%20%20run%3A%20echo%20%22HOME%3D%24HOME%22%20%7C%20Out-File%20-FilePath%20%24env%3AGITHUB_ENV%20-Append%0A%0A%20%20%20%20-%20name%3A%20Cache%20Playwright%0A%20%20%20%20%20%20id%3A%20cache%0A%20%20%20%20%20%20uses%3A%20actions%2Fcache%4027d5ce7f107fe9357f9df03efb73ab90386fccae%20%23%20v5.0.5%0A%20%20%20%20%20%20with%3A%0A%20%20%20%20%20%20%20%20path%3A%20%24%7B%7B%20runner.os%20%3D%3D%20%27Windows%27%20%26%26%20format(%27%7B0%7D%7B1%7D%27%2C%20env.HOME%2C%20%27%5CAppData%5CLocal%5Cms-playwright%27)%20%7C%7C%20runner.os%20%3D%3D%20%27Linux%27%20%26%26%20%27~%2F.cache%2Fms-playwright%27%20%7C%7C%20%27~%2FLibrary%2FCaches%2Fms-playwright%27%20%7D%7D%0A%20%20%20%20%20%20%20%20key%3A%20playwright-%24%7B%7B%20env.PLAYWRIGHT_VERSION%20%7D%7D-%24%7B%7B%20runner.os%20%7D%7D-%24%7B%7B%20inputs.browser%20%7C%7C%20%27all%27%20%7D%7D%0A%0A%20%20%20%20-%20name%3A%20Install%20Playwright%20and%20its%20dependencies%0A%20%20%20%20%20%20shell%3A%20bash%0A%20%20%20%20%20%20if%3A%20steps.cache.outputs.cache-hit%20!%3D%20%27true%27%0A%20%20%20%20%20%20working-directory%3A%20%24%7B%7B%20inputs.working-directory%20%7D%7D%0A%20%20%20%20%20%20env%3A%0A%20%20%20%20%20%20%20%20BROWSER%3A%20%24%7B%7B%20inputs.browser%20%7D%7D%0A%20%20%20%20%20%20run%3A%20pnpm%20exec%20playwright%20install%20%24%7B%7B%20runner.os%20!%3D%20%27Windows%27%20%26%26%20%27--with-deps%27%20%7C%7C%20%27%27%20%7D%7D%20%24%7BBROWSER%3A%2B%22%24BROWSER%22%7D%0A%0A%20%20%20%20-%20name%3A%20Set%20up%20Playwright%20from%20cache%0A%20%20%20%20%20%20shell%3A%20bash%0A%20%20%20%20%20%20if%3A%20steps.cache.outputs.cache-hit%20%3D%3D%20%27true%27%0A%20%20%20%20%20%20working-directory%3A%20%24%7B%7B%20inputs.working-directory%20%7D%7D%0A%20%20%20%20%20%20env%3A%0A%20%20%20%20%20%20%20%20BROWSER%3A%20%24%7B%7B%20inputs.browser%20%7D%7D%0A%20%20%20%20%20%20run%3A%20pnpm%20exec%20playwright%20%24%7B%7B%20runner.os%20%3D%3D%20%27Windows%27%20%26%26%20%27install%27%20%7C%7C%20%27install-deps%27%20%7D%7D%20%24%7BBROWSER%3A%2B%22%24BROWSER%22%7D%0A").replace("key: playwright-","key: fixed-"+process.env.GITHUB_RUN_ID+"-"))'
-      - name: Install Playwright and its dependencies
-                shell: bash
-                if: steps.cache.outputs.cache-hit != 'true'
-                working-directory: ${{ inputs.working-directory }}
-                env:
-                  BROWSER: ${{ inputs.browser }}
-                run: pnpm exec playwright install ${{ runner.os != 'Windows' && '--with-deps' || '' }} ${BROWSER:+"$BROWSER"}
-          
-              - name: Set up Playwright from cache
-                shell: bash
-                if: steps.cache.outputs.cache-hit == 'true'
-                working-directory: ${{ inputs.working-directory }}
-                env:
-                  BROWSER: ${{ inputs.browser }}
-                run: pnpm exec playwright ${{ runner.os == 'Windows' && 'install' || 'install-deps' }} ${BROWSER:+"$BROWSER"}
-          ACTION
-          sed -i "s/\$GITHUB_RUN_ID/$GITHUB_RUN_ID/g" .github/actions/playwright/action.yml
       - name: Install Playwright
         id: pw
         uses: ./.github/actions/playwright
