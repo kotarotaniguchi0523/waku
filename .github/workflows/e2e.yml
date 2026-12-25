@@ -86,6 +86,11 @@ jobs:
       matrix:
         shared: [1, 2, 3, 4]
         shardTotal: [4]
+        include:
+          - { shared: 1, browser: chromium, project: chromium-dev }
+          - { shared: 2, browser: chromium, project: chromium-prd }
+          - { shared: 3, browser: firefox, project: 'firefox-*' }
+          - { shared: 4, browser: webkit, project: 'webkit-*' }
         target:
           - name: ubuntu-node-26
             os: ubuntu-latest
@@ -148,10 +153,18 @@ jobs:
       - name: Install Playwright
         id: install-playwright
         uses: ./.github/actions/playwright
-      - run: pnpm exec playwright test --shard=$SHARD/$SHARD_TOTAL
+        with:
+          browser: ${{ runner.os == 'Windows' && matrix.browser || '' }}
+      - run: |
+          if [[ -n "$PROJECT" ]]; then
+            pnpm exec playwright test --project="$PROJECT"
+          else
+            pnpm exec playwright test --shard="$SHARD/$SHARD_TOTAL"
+          fi
         shell: bash
         timeout-minutes: 30
         env:
+          PROJECT: ${{ runner.os == 'Windows' && matrix.project || '' }}
           SHARD: ${{ matrix.shared }}
           SHARD_TOTAL: ${{ matrix.shardTotal }}
           E2E_SUITE: ${{ matrix.target.suite }}
