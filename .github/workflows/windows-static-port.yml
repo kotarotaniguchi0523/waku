@@ -1,0 +1,59 @@
+name: Windows static port check
+on:
+  push:
+    branches: [bench/firefox-loopback-1225]
+    paths: [.github/workflows/windows-static-port.yml]
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: windows-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+          ref: ${{ inputs.ref || '' }}
+      - uses: pnpm/action-setup@0e279bb959325dab635dd2c09392533439d90093 # v6.0.8
+      - uses: actions/setup-node@48b55a011bda9f5d6aeb4c2d9c7362e8dae4041e # v6.4.0
+        with:
+          node-version: 26.0.0
+          cache: ${{ !inputs.react_version && 'pnpm' || '' }}
+      - run: pnpm install
+      - shell: bash
+        working-directory: e2e/fixtures/create-pages
+        run: |
+          node --input-type=module <<'JS'
+          import net from 'node:net';
+          import {spawn,execFileSync} from 'node:child_process';
+          import {once} from 'node:events';
+          import fs from 'node:fs';
+          fs.mkdirSync('dist/public',{recursive:true});
+          fs.writeFileSync('dist/public/no-ssr.html','WAKU_PROBE');
+          const listen=async port=>{
+           const s=net.createServer(c=>{c.on('error',()=>{});c.on('data',()=>{});c.setTimeout(2000,()=>c.destroy())});
+           s.listen(port); await once(s,'listening'); return s
+          };
+          const tcp=async p=>{let c=net.createConnection(p);try {await once(c,'connect');return true}catch{return false}finally{c.destroy()}};
+          async function get(p){try{let r=await fetch('http://localhost:'+p+'/no-ssr',{signal:AbortSignal.timeout(1200)});return [r.status,await r.text()==='WAKU_PROBE']}catch(e){return e.name}}
+          for(let i=0;i<3;i++){
+           for(let kind of ['free','occupied','flag','zero']){
+           const tmp=await listen(0);const p=tmp.address().port; await new Promise(r=>tmp.close(r));
+           const other=kind==='free'?null:await listen(p);
+           const req=kind==='zero'?0:p;
+           const cp=spawn('pnpm serve dist/public -p '+req+(kind==='flag'?' --no-port-switching':''),{shell:true,stdio:['ignore','pipe','pipe']});
+           cp.stderr.on('data',d=>console.log(d.toString().slice(0,160)));
+           try{
+           const before=other?await tcp(p):null;
+           const actual=await new Promise((res,rej)=>{
+           let out='';let timer=setTimeout(()=>rej(Error(out)),15000);
+           cp.stdout.on('data',d=>{out+=d;let m=out.match(/Accepting connections at http:\/\/[^\s]+:(\d+)/);if(m){clearTimeout(timer);res(Number(m[1]))}});
+           cp.once('exit',()=>{clearTimeout(timer);res(null)});
+           });
+           const requested=await get(req||actual);const served=actual?await get(actual):null;
+           if(cp.exitCode===null)execFileSync('taskkill',['/pid',String(cp.pid),'/t','/f']);
+           console.log('RESULT',JSON.stringify({i,kind,req,actual,before,requested,served,stillOpen:await tcp(p)}));
+           } finally {if(other)other.close()}
+           }
+          }
+          JS
