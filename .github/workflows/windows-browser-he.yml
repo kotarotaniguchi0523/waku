@@ -1,0 +1,125 @@
+name: Windows browser groups HE both modes
+on:
+  push:
+    branches: [bench/firefox-loopback-1225]
+    paths: [.github/workflows/windows-browser-he.yml]
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+          ref: ${{ inputs.ref || '' }}
+      - uses: pnpm/action-setup@0e279bb959325dab635dd2c09392533439d90093 # v6.0.8
+      - uses: actions/setup-node@48b55a011bda9f5d6aeb4c2d9c7362e8dae4041e # v6.4.0
+        with:
+          node-version: 'lts/*'
+          cache: ${{ !inputs.react_version && 'pnpm' || '' }}
+      - run: pnpm install
+      - run: pnpm run compile
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: create-waku
+          path: |
+            packages/create-waku
+            !packages/create-waku/node_modules
+          if-no-files-found: error
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: waku
+          path: |
+            packages/waku
+            !packages/waku/node_modules
+          if-no-files-found: error
+
+  e2e:
+    name: Windows ${{ matrix.project }}
+    needs:
+      - build
+    strategy:
+      fail-fast: false
+      matrix:
+        project: [chromium-dev, chromium-prd, 'firefox-*', 'webkit-*']
+    runs-on: windows-latest
+    env:
+      E2E_SUITE: full-matrix
+      VITE_EXPERIMENTAL_WAKU_ROUTER: true
+      PROJECT: ${{ matrix.project }}
+
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+          ref: ${{ inputs.ref || '' }}
+      - uses: pnpm/action-setup@0e279bb959325dab635dd2c09392533439d90093 # v6.0.8
+      - uses: actions/setup-node@48b55a011bda9f5d6aeb4c2d9c7362e8dae4041e # v6.4.0
+        with:
+          node-version: 26.0.0
+          cache: ${{ !inputs.react_version && 'pnpm' || '' }}
+      - if: runner.os == 'Windows'
+        run: choco install yq -y
+      - run: pnpm install
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: create-waku
+          path: packages/create-waku
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: waku
+          path: packages/waku
+      - name: Enable both Firefox preferences and scope the browser cache
+        shell: bash
+        run: |
+          node --input-type=module <<'JS'
+          import fs from 'node:fs';
+          const browser=process.env.PROJECT.split('-')[0];
+          const patch=(file, pairs)=>{
+            let data=fs.readFileSync(file,'utf8');
+            for(const [src,dst] of pairs) {
+              if (!data.includes(src)) throw Error(src);
+              data=data.replace(src,dst);
+            }
+            fs.writeFileSync(file,data);
+          };
+          const key="...devices['Desktop Firefox']";
+          patch('playwright.config.ts',[[key,key+", launchOptions: { firefoxUserPrefs: { 'network.http.happy_eyeballs_enabled': true, 'network.http.happy_eyeballs_upgrade_enabled': true } }"]]);
+          patch('.github/actions/playwright/action.yml',[
+            ['key: playwright-', 'key: playwright-'+browser+'-'],
+            ['install --with-deps','install --with-deps '+browser],
+            ['playwright install-deps','playwright install-deps '+browser],
+          ]);
+          JS
+          git diff -- playwright.config.ts .github/actions/playwright/action.yml
+      - name: Install Playwright
+        id: pw
+        uses: ./.github/actions/playwright
+      - name: Verify test selection
+        shell: bash
+        env:
+          TEMP_DIR: ${{ runner.temp }}
+          CACHE_HIT: ${{ steps.pw.outputs.cache-hit }}
+        run: |
+          set -eo pipefail
+          echo "CACHE_HIT=$CACHE_HIT"
+          pnpm exec playwright test --list --reporter=list > "$RUNNER_TEMP/all.txt"
+          pnpm exec playwright test --project="$PROJECT" --list --reporter=list > "$RUNNER_TEMP/selected.txt"
+          node --input-type=module <<'JS'
+          import fs from 'node:fs';
+          const read=(file)=>fs.readFileSync(process.env.RUNNER_TEMP+'/'+file+'.txt','utf8').split(/\r?\n/).map(s=>s.trim()).filter(s=>/^\[(chromium|firefox|webkit)-(dev|prd)\]/.test(s)).sort();
+          const all=read('all'), selected=read('selected');
+          const groups=['chromium-dev','chromium-prd','firefox-*','webkit-*'];
+          const pick=p=>all.filter(s=>s.startsWith('['+p.replace('*','')));
+          const expected=pick(process.env.PROJECT);
+          console.log('COVERAGE',all.length,groups.map(g=>pick(g).length),process.env.PROJECT,selected.length);
+          if(!selected.length || JSON.stringify(expected)!==JSON.stringify(selected)||JSON.stringify(all)!==JSON.stringify(groups.flatMap(pick).sort())) throw Error('selection mismatch');
+          JS
+      - name: Run E2E
+        shell: bash
+        timeout-minutes: 30
+        env:
+          TEMP_DIR: ${{ runner.temp }}
+        run: pnpm exec playwright test --project="$PROJECT"
