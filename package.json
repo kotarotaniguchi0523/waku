@@ -8,7 +8,7 @@
     "compile": "pnpm -r --filter='./packages/*' run compile",
     "csb-install-FIXME": "pnpm install --no-frozen-lockfile",
     "test": "pnpm run \"/^test:.*/\"",
-    "test:lint": "oxfmt --check && oxlint --deny-warnings && tsc -b && pnpm run tsc-templates",
+    "test:lint": "oxfmt --check --disable-nested-config && oxlint --deny-warnings --disable-nested-config && tsc -b && pnpm run tsc-templates",
     "test:unit": "pnpm run -r test",
     "test-vite-ecosystem-ci": "VITE_EXPERIMENTAL_WAKU_ROUTER=true pnpm run -r --filter='!create-waku' test && VITE_EXPERIMENTAL_WAKU_ROUTER=true playwright test --project=chromium-prd --project=chromium-dev",
     "tsc-templates": "pnpm --filter fs-router run typegen && tsc -b ./templates/*/tsconfig.json ./e2e/fixtures/*/tsconfig.json ./e2e/fixtures/monorepo/packages/waku-project/tsconfig.json",
@@ -35,7 +35,7 @@
     "oxlint-plugin-eslint": "1.98.0",
     "oxlint-tsgolint": "7.1.2000",
     "pkg-pr-new": "0.0.95",
-    "typescript": "^6.0.3",
+    "typescript": "^7.1.2",
     "waku": "workspace:*"
   },
   "packageManager": "pnpm@11.3.0+sha512.2c403d6594527287672b1f7056343a1f7c3634036a67ffabfcc2b3d7595d843768f8787148d1b57cf7956c90606bbd192857c363af19e96d2d0ec9ec5741d215"
