@@ -1,0 +1,77 @@
+name: PR 2580 restore desktop
+on:
+  push:
+    branches: [bench/firefox-loopback-1225]
+    paths: [.github/workflows/compare-2580-desktop.yml]
+permissions:
+  contents: read
+jobs:
+  measure:
+    name: ${{ matrix.os }} ${{ matrix.variant }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+        variant: [current, review]
+    env:
+      VARIANT: ${{ matrix.variant }}
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+          ref: 109c91c6e52180eeed2aa3983e1dc250634f6c34
+      - uses: pnpm/action-setup@0e279bb959325dab635dd2c09392533439d90093 # v6.0.8
+      - uses: actions/setup-node@48b55a011bda9f5d6aeb4c2d9c7362e8dae4041e # v6.4.0
+        with:
+          node-version: '26.0.0'
+          cache: ${{ !inputs.react_version && 'pnpm' || '' }}
+      - run: pnpm install --frozen-lockfile
+      - name: Prepare measured action
+        shell: bash
+        run: |
+          node --input-type=module <<'JS'
+          import fs from 'node:fs';
+          const path='.github/actions/playwright/action.yml';
+          let s=fs.readFileSync(path,'utf8').replaceAll('\r\n','\n');
+          const pos=s.indexOf('    - name: Install Playwright and its dependencies');
+          if(pos<0) throw Error('unknown action');
+          if(process.env.VARIANT==='review')s=s.slice(0,pos)+decodeURIComponent('%20%20%20%20-%20name%3A%20Install%20Playwright%27s%20dependencies%0A%20%20%20%20%20%20%23%20WebKit%20needs%20libraries%20that%20the%20Ubuntu%20image%20does%20not%20have.%0A%20%20%20%20%20%20if%3A%20runner.os%20%3D%3D%20%27Linux%27%0A%20%20%20%20%20%20shell%3A%20bash%0A%20%20%20%20%20%20working-directory%3A%20%24%7B%7B%20inputs.working-directory%20%7D%7D%0A%20%20%20%20%20%20run%3A%20pnpm%20exec%20playwright%20install-deps%0A%0A%20%20%20%20-%20name%3A%20Install%20Playwright%27s%20browsers%0A%20%20%20%20%20%20shell%3A%20bash%0A%20%20%20%20%20%20working-directory%3A%20%24%7B%7B%20inputs.working-directory%20%7D%7D%0A%20%20%20%20%20%20run%3A%20pnpm%20exec%20playwright%20install%0A');
+          s=s.replace('key: playwright-', 'key: p2580-'+51895087033+'-'+process.env.VARIANT+'-');
+          fs.writeFileSync(path,s);
+          JS
+          git diff -- .github/actions/playwright/action.yml
+      - name: Playwright setup
+        id: pw
+        uses: ./.github/actions/playwright
+      - name: Verify browser launches
+        shell: bash
+        run: |
+          echo "CACHE_HIT=${{ steps.pw.outputs.cache-hit }}"
+          node --input-type=module <<'JS'
+          import { chromium, firefox, webkit } from '@playwright/test';
+          for(const type of [chromium,firefox,webkit]){
+            const browser=await type.launch();
+            try {
+              const page=await browser.newPage();
+              await page.setContent('<p>OK</p>');
+              if(await page.textContent('p')!=='OK')throw Error('missing content');
+              console.log('PASS_BROWSER',type.name(),browser.version());
+            } finally {await browser.close()}
+          }
+          JS
+      - name: Repeated cached CLI timing
+        shell: bash
+        run: |
+          node --input-type=module <<'JS'
+          import {execSync} from 'node:child_process';
+          for(let i=0;i<5;i++) {
+            const commands=process.platform==='darwin'?['install-deps','install']:['install'];
+            for(const cmd of (i%2?commands.reverse():commands)) {
+              const start=performance.now();
+              execSync('pnpm exec playwright '+cmd,{stdio:'inherit'});
+              console.log('CLI_MS',cmd,Math.round(performance.now()-start));
+            }
+          }
+          JS
