@@ -8,7 +8,7 @@ import { callServerRsc } from '../src/minimal/client-runtime.js';
 import { clearInitialRscEntries } from '../src/minimal/client-utils/initial-rsc-store.js';
 import { Children_UNSTABLE as Children } from '../src/minimal/client.js';
 import type { Unstable_RscEnhancer } from '../src/minimal/client.js';
-import { Link, Router, useRouter } from '../src/router/client.js';
+import { ErrorBoundary, Link, Router, useRouter } from '../src/router/client.js';
 import {
   ACTION_LOCATION_HEADER,
   IS_ORIGIN_ID,
@@ -69,7 +69,11 @@ const mount = async (rscEnhancers: readonly Unstable_RscEnhancer[] = []) => {
     useEffect(() => {
       api = { router };
     });
-    return <Children />;
+    return (
+      <ErrorBoundary>
+        <Children />
+      </ErrorBoundary>
+    );
   };
   decode.mockReturnValue({
     root: <Probe />,
@@ -463,6 +467,96 @@ test('a resolved navigation is not cancelled when another starts before it rende
   expect(window.location.pathname).toBe('/final');
 });
 
+test('a reload does not cancel a navigation that is loading', async () => {
+  const view = await mount();
+  const slowResponse = deferred<Record<string, unknown>>({});
+  const slowFetched = deferred<void>(undefined);
+  decode.mockImplementationOnce(() => {
+    slowFetched.resolve();
+    return slowResponse.promise;
+  });
+  const onSuperseded = vi.fn();
+  await act(async () => {
+    const slow = view.getRouter().push('/slow', { unstable_onSuperseded: onSuperseded });
+    await slowFetched.promise;
+    const reload = view.getRouter().reload();
+    slowResponse.resolve({
+      [getRouteSlotId('/slow')]: 'slow',
+      [ROUTE_ID]: ['/slow', ''],
+      [IS_STATIC_ID]: false,
+    });
+    await Promise.all([slow, reload]);
+  });
+  expect(view.container.textContent).toBe('slow');
+  expect(window.location.pathname).toBe('/slow');
+  expect(onSuperseded).not.toHaveBeenCalled();
+});
+
+test('a reload does not cancel a resolved navigation before it renders', async () => {
+  const view = await mount();
+  const destination = deferred('next');
+  const Destination = () => use(destination.promise);
+  decode.mockReturnValueOnce({
+    [getRouteSlotId('/next')]: <Destination />,
+    [ROUTE_ID]: ['/next', ''],
+    [IS_STATIC_ID]: false,
+  });
+  await act(async () => {
+    await view.getRouter().push('/next');
+  });
+  expect(view.container.textContent).toBe('start');
+  await act(async () => {
+    await view.getRouter().reload();
+  });
+  await act(async () => {
+    destination.resolve('next');
+  });
+  expect(view.container.textContent).toBe('next');
+  expect(window.location.pathname).toBe('/next');
+});
+
+test('a reload does not restart a pending back navigation', async () => {
+  const view = await mount();
+  decode.mockReturnValueOnce({
+    [getRouteSlotId('/next')]: 'next',
+    [ROUTE_ID]: ['/next', ''],
+    [IS_STATIC_ID]: false,
+  });
+  await act(async () => {
+    await view.getRouter().push('/next');
+  });
+  expect(view.container.textContent).toBe('next');
+  const startResponse = deferred<Record<string, unknown>>({});
+  const startFetched = deferred<void>(undefined);
+  decode.mockClear();
+  decode.mockImplementationOnce(() => {
+    startFetched.resolve();
+    return startResponse.promise;
+  });
+  await act(async () => {
+    view.getRouter().back();
+    await startFetched.promise;
+    await view.getRouter().reload();
+    startResponse.resolve({
+      [getRouteSlotId('/start')]: 'updated start',
+      [ROUTE_ID]: ['/start', ''],
+      [IS_STATIC_ID]: false,
+    });
+  });
+  expect(view.container.textContent).toBe('updated start');
+  expect(decode).toHaveBeenCalledOnce();
+});
+
+test('a reload during a hash-only navigation refetches the route', async () => {
+  const view = await mount();
+  decode.mockClear();
+  await act(async () => {
+    void view.getRouter().push('/start#details');
+    await view.getRouter().reload();
+  });
+  expect(decode).toHaveBeenCalledOnce();
+});
+
 test('a navigation started from unstable_onSuperseded supersedes the newer one', async () => {
   const view = await mount();
   const slowResponse = deferred<Record<string, unknown>>({});
@@ -535,6 +629,92 @@ test('an HMR refetch cancels a pending navigation without reporting it supersede
     });
     expect(view.container.textContent).toBe('refreshed start');
     expect(onSuperseded).not.toHaveBeenCalled();
+  } finally {
+    Reflect.deleteProperty(import.meta, 'hot');
+  }
+});
+
+test('an HMR refetch reloads the page when a failed navigation has not rendered yet', async () => {
+  Object.defineProperty(import.meta, 'hot', { configurable: true, value: {} });
+  try {
+    const reload = vi.spyOn(window.location, 'reload').mockImplementation(() => {});
+    const view = await mount();
+    decode.mockImplementationOnce(() => {
+      throw new Error('broken');
+    });
+    await act(async () => {
+      await expect(view.getRouter().push('/broken')).rejects.toThrow('broken');
+      expect(view.container.textContent).toBe('start');
+      (
+        globalThis as { __WAKU_RSC_RELOAD_LISTENERS__?: (() => void)[] }
+      ).__WAKU_RSC_RELOAD_LISTENERS__?.forEach((listener) => listener());
+    });
+    expect(reload).toHaveBeenCalledOnce();
+  } finally {
+    Reflect.deleteProperty(import.meta, 'hot');
+  }
+});
+
+test('an HMR refetch reloads the page while a navigation started from a failure is loading', async () => {
+  Object.defineProperty(import.meta, 'hot', { configurable: true, value: {} });
+  try {
+    const reload = vi.spyOn(window.location, 'reload').mockImplementation(() => {});
+    const view = await mount();
+    const fallbackFetched = deferred<void>(undefined);
+    decode
+      .mockImplementationOnce(() => {
+        throw new Error('broken');
+      })
+      .mockImplementationOnce(() => {
+        fallbackFetched.resolve();
+        return deferred<Record<string, unknown>>({}).promise;
+      });
+    await act(async () => {
+      await view
+        .getRouter()
+        .push('/broken')
+        .catch(() => {
+          void view.getRouter().push('/fallback');
+        });
+      await fallbackFetched.promise;
+      (
+        globalThis as { __WAKU_RSC_RELOAD_LISTENERS__?: (() => void)[] }
+      ).__WAKU_RSC_RELOAD_LISTENERS__?.forEach((listener) => listener());
+    });
+    expect(reload).toHaveBeenCalledOnce();
+  } finally {
+    Reflect.deleteProperty(import.meta, 'hot');
+  }
+});
+
+test('an HMR refetch keeps a navigation accepted after a failed one', async () => {
+  Object.defineProperty(import.meta, 'hot', { configurable: true, value: {} });
+  try {
+    const reload = vi.spyOn(window.location, 'reload').mockImplementation(() => {});
+    const view = await mount();
+    decode.mockImplementationOnce(() => {
+      throw new Error('broken');
+    });
+    await act(async () => {
+      await expect(view.getRouter().push('/broken')).rejects.toThrow('broken');
+    });
+    expect(view.container.textContent).toContain('broken');
+    const next = (text: string) => ({
+      [getRouteSlotId('/next')]: text,
+      [ROUTE_ID]: ['/next', ''],
+      [IS_STATIC_ID]: false,
+    });
+    decode.mockReturnValueOnce(next('next')).mockReturnValueOnce(next('updated next'));
+    await act(async () => {
+      await view.getRouter().push('/next');
+      expect(view.container.textContent).toContain('broken');
+      (
+        globalThis as { __WAKU_RSC_RELOAD_LISTENERS__?: (() => void)[] }
+      ).__WAKU_RSC_RELOAD_LISTENERS__?.forEach((listener) => listener());
+    });
+    expect(reload).not.toHaveBeenCalled();
+    expect(view.container.textContent).toBe('updated next');
+    expect(window.location.pathname).toBe('/next');
   } finally {
     Reflect.deleteProperty(import.meta, 'hot');
   }
