@@ -14,29 +14,19 @@ const compileTsx = (code: string) =>
     },
   }).outputText;
 
-const runTransform = async (code: string, environmentName = 'rsc') => {
-  const plugin = allowServerPlugin();
-  const context = {
-    environment: {
-      name: environmentName,
-    },
-  };
-  if (!(typeof plugin.transform === 'function')) {
+const runTransform = async (code: string) => {
+  const { transform } = allowServerPlugin();
+  if (!transform || typeof transform === 'function') {
     throw new Error('Plugin transform is not defined');
   }
-  const output = await plugin.transform.call(context as never, code, 'dummy id', {} as never);
-  return output;
+  return transform.handler.call({} as never, code, 'dummy id', {} as never);
 };
 
-test('skips transform outside RSC environment', async () => {
-  const output = await runTransform(
-    `\
-'use client';
-export const value = 1;
-`,
-    'client',
-  );
-  expect(output).toBeUndefined();
+test('only applies to the RSC environment', () => {
+  const { applyToEnvironment } = allowServerPlugin();
+  expect(applyToEnvironment?.({ name: 'rsc' } as never)).toBe(true);
+  expect(applyToEnvironment?.({ name: 'client' } as never)).toBe(false);
+  expect(applyToEnvironment?.({ name: 'ssr' } as never)).toBe(false);
 });
 
 test('skips files without a use client directive even if the string exists', async () => {
