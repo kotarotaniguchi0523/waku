@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { resolveConfig } from '../src/lib/utils-build/config.js';
 import { ETAGS_HEADER } from '../src/lib/utils-isomorphic/etags.js';
 import { encodeServerFunctionId } from '../src/lib/utils-isomorphic/rsc-path.js';
+import { parseRequestUrl } from '../src/lib/utils-server/request-url.js';
 import { getInput } from '../src/lib/utils-server/request.js';
 import {
   unstable_cancelRender as cancelRender,
@@ -13,6 +14,12 @@ const makeConfig = (options: Parameters<typeof resolveConfig>[0] = {}) => {
   const { vite: _vite, ...config } = resolveConfig(options);
   return config;
 };
+
+const getInputForRequest = async (
+  req: Request,
+  config: ReturnType<typeof makeConfig>,
+  ...args: Parameters<typeof getInput> extends [Request, unknown, ...infer Rest] ? Rest : never
+) => getInput(req, parseRequestUrl(new URL(req.url), config.basePath, config.rscBase), ...args);
 
 const getStatus = async (promise: Promise<unknown>) => {
   try {
@@ -34,7 +41,7 @@ const asServerReference = <T extends object>(fn: T) =>
   Object.assign(fn, { $$typeof: Symbol.for('react.server.reference') });
 
 const makeInput = (req: Request, config = makeConfig()) =>
-  getInput(
+  getInputForRequest(
     req,
     config,
     undefined,
@@ -156,7 +163,7 @@ describe('getInput server action request validation', () => {
     ];
     for (const [req, decodeReply] of requests) {
       const status = await getStatus(
-        getInput(
+        getInputForRequest(
           req,
           makeConfig(),
           undefined,
@@ -173,7 +180,7 @@ describe('getInput server action request validation', () => {
   it('answers 400 when a server function body does not decode to an array', async () => {
     for (const decoded of ['abc', {}]) {
       const status = await getStatus(
-        getInput(
+        getInputForRequest(
           makeRequest({ origin: 'https://app.test' }),
           makeConfig(),
           undefined,
@@ -188,7 +195,7 @@ describe('getInput server action request validation', () => {
   });
 
   it('answers 400 when a form submission cannot be parsed', async () => {
-    const input = await getInput(
+    const input = await getInputForRequest(
       new Request('https://app.test/page', {
         method: 'POST',
         body: 'not multipart',
@@ -218,7 +225,7 @@ describe('getInput server action request validation', () => {
       }),
     ];
     for (const decodeAction of decodeActions) {
-      const input = await getInput(
+      const input = await getInputForRequest(
         new Request('https://app.test/page', {
           method: 'POST',
           body: new FormData(),
@@ -242,7 +249,7 @@ describe('getInput server action request validation', () => {
     for (const exported of [undefined, 'text', { call: () => {} }, () => {}]) {
       const decodeReply = vi.fn().mockResolvedValue([]);
       const status = await getStatus(
-        getInput(
+        getInputForRequest(
           makeRequest({ origin: 'https://app.test' }),
           makeConfig(),
           undefined,
@@ -270,7 +277,7 @@ describe('getInput server action request validation', () => {
     });
     const decodeReply = vi.fn().mockResolvedValue([]);
     const call = (id: string) =>
-      getInput(
+      getInputForRequest(
         new Request(formatRscUrl(encodeServerFunctionId(id), 'https://app.test/'), {
           method: 'POST',
           body: '[]',
@@ -320,7 +327,7 @@ describe('getInput server action request validation', () => {
       }),
     );
     const decodeFormState = vi.fn().mockResolvedValue(undefined);
-    const call = await getInput(
+    const call = await getInputForRequest(
       makeRequest({ origin: 'https://app.test' }),
       makeConfig(),
       undefined,
@@ -334,7 +341,7 @@ describe('getInput server action request validation', () => {
       throw new Error('expected call');
     }
     await expect(call.fn(...call.args)).resolves.toBeUndefined();
-    const form = await getInput(
+    const form = await getInputForRequest(
       new Request('https://app.test/', {
         method: 'POST',
         body: new FormData(),
@@ -499,7 +506,7 @@ describe('getInput server action request validation', () => {
     const formData = new FormData();
     formData.set('key', 'value');
 
-    const input = await getInput(
+    const input = await getInputForRequest(
       new Request('https://app.test/', {
         method: 'POST',
         body: formData,
@@ -524,7 +531,7 @@ describe('getInput server action request validation', () => {
     formData.set('key', 'value');
     const decodedAction = asServerReference(vi.fn());
 
-    const input = await getInput(
+    const input = await getInputForRequest(
       new Request('https://app.test/', {
         method: 'POST',
         body: formData,
@@ -550,7 +557,7 @@ describe('getInput server action request validation', () => {
     formData.set('key', 'value');
     const decodeAction = vi.fn().mockResolvedValue(null);
 
-    const input = await getInput(
+    const input = await getInputForRequest(
       new Request('https://app.test/', {
         method: 'POST',
         body: formData,
@@ -577,7 +584,7 @@ describe('getInput server action request validation', () => {
     const formData = new FormData();
     formData.set('key', 'value');
 
-    const input = await getInput(
+    const input = await getInputForRequest(
       new Request('https://app.test/', {
         method: 'POST',
         body: formData,
@@ -606,7 +613,7 @@ describe('getInput server action request validation', () => {
   it('resolves form action requests that name a plain export as form data', async () => {
     const exported = vi.fn();
 
-    const input = await getInput(
+    const input = await getInputForRequest(
       new Request('https://app.test/', {
         method: 'POST',
         body: new FormData(),
