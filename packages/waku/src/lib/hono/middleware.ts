@@ -77,7 +77,9 @@ export function middlewareRunner(
       Object.values(middlewareModules).map((m) =>
         m().then((mod) => (mod as MiddlewareModule).default(options)),
       ),
-    ).then((handlers) => every(...handlers));
+    ).then((handlers): MiddlewareHandler =>
+      handlers.length ? every(...handlers) : (_c, next) => next(),
+    );
     const handler = await handlerPromise;
     await handler(c, next);
   };
