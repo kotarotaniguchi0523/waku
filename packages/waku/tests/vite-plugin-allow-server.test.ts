@@ -16,7 +16,7 @@ const compileTsx = (code: string) =>
 
 const runTransform = async (code: string) => {
   const plugin = allowServerPlugin();
-  if (!plugin.transform || typeof plugin.transform === 'function') {
+  if (!(typeof plugin.transform === 'object')) {
     throw new Error('Plugin transform is not defined');
   }
   const output = await plugin.transform.handler.call({} as never, code, 'dummy id', {} as never);
