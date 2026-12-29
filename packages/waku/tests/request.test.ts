@@ -15,8 +15,8 @@ const makeConfig = (options: Parameters<typeof resolveConfig>[0] = {}) => {
   return config;
 };
 
-const bindGetInput = (req: Request, config: ReturnType<typeof makeConfig>) =>
-  getInput.bind(null, req, parseRequestUrl(new URL(req.url), config.basePath, config.rscBase));
+const getRequestArgs = (req: Request, config = makeConfig()) =>
+  [req, parseRequestUrl(new URL(req.url), config.basePath, config.rscBase)] as const;
 
 const getStatus = async (promise: Promise<unknown>) => {
   try {
@@ -38,7 +38,8 @@ const asServerReference = <T extends object>(fn: T) =>
   Object.assign(fn, { $$typeof: Symbol.for('react.server.reference') });
 
 const makeInput = async (req: Request, config = makeConfig()) =>
-  bindGetInput(req, config)(
+  getInput(
+    ...getRequestArgs(req, config),
     undefined,
     vi.fn().mockResolvedValue([]),
     vi.fn(),
@@ -158,7 +159,8 @@ describe('getInput server action request validation', () => {
     ];
     for (const [req, decodeReply] of requests) {
       const status = await getStatus(
-        bindGetInput(req, makeConfig())(
+        getInput(
+          ...getRequestArgs(req),
           undefined,
           decodeReply,
           vi.fn(),
@@ -173,7 +175,8 @@ describe('getInput server action request validation', () => {
   it('answers 400 when a server function body does not decode to an array', async () => {
     for (const decoded of ['abc', {}]) {
       const status = await getStatus(
-        bindGetInput(makeRequest({ origin: 'https://app.test' }), makeConfig())(
+        getInput(
+          ...getRequestArgs(makeRequest({ origin: 'https://app.test' })),
           undefined,
           vi.fn().mockResolvedValue(decoded),
           vi.fn(),
@@ -186,17 +189,23 @@ describe('getInput server action request validation', () => {
   });
 
   it('answers 400 when a form submission cannot be parsed', async () => {
-    const input = await bindGetInput(
-      new Request('https://app.test/page', {
-        method: 'POST',
-        body: 'not multipart',
-        headers: {
-          origin: 'https://app.test',
-          'content-type': 'multipart/form-data; boundary=x',
-        },
-      }),
-      makeConfig(),
-    )(undefined, vi.fn(), vi.fn(), vi.fn(), vi.fn());
+    const input = await getInput(
+      ...getRequestArgs(
+        new Request('https://app.test/page', {
+          method: 'POST',
+          body: 'not multipart',
+          headers: {
+            origin: 'https://app.test',
+            'content-type': 'multipart/form-data; boundary=x',
+          },
+        }),
+      ),
+      undefined,
+      vi.fn(),
+      vi.fn(),
+      vi.fn(),
+      vi.fn(),
+    );
     if (input.type !== 'http' || !input.tryAction) {
       throw new Error('expected a form action');
     }
@@ -211,14 +220,20 @@ describe('getInput server action request validation', () => {
       }),
     ];
     for (const decodeAction of decodeActions) {
-      const input = await bindGetInput(
-        new Request('https://app.test/page', {
-          method: 'POST',
-          body: new FormData(),
-          headers: { origin: 'https://app.test' },
-        }),
-        makeConfig(),
-      )(undefined, vi.fn(), decodeAction, vi.fn(), vi.fn());
+      const input = await getInput(
+        ...getRequestArgs(
+          new Request('https://app.test/page', {
+            method: 'POST',
+            body: new FormData(),
+            headers: { origin: 'https://app.test' },
+          }),
+        ),
+        undefined,
+        vi.fn(),
+        decodeAction,
+        vi.fn(),
+        vi.fn(),
+      );
       if (input.type !== 'http' || !input.tryAction) {
         throw new Error('expected a form action');
       }
@@ -230,7 +245,8 @@ describe('getInput server action request validation', () => {
     for (const exported of [undefined, 'text', { call: () => {} }, () => {}]) {
       const decodeReply = vi.fn().mockResolvedValue([]);
       const status = await getStatus(
-        bindGetInput(makeRequest({ origin: 'https://app.test' }), makeConfig())(
+        getInput(
+          ...getRequestArgs(makeRequest({ origin: 'https://app.test' })),
           undefined,
           decodeReply,
           vi.fn(),
@@ -256,14 +272,20 @@ describe('getInput server action request validation', () => {
     });
     const decodeReply = vi.fn().mockResolvedValue([]);
     const call = (id: string) =>
-      bindGetInput(
-        new Request(formatRscUrl(encodeServerFunctionId(id), 'https://app.test/'), {
-          method: 'POST',
-          body: '[]',
-          headers: { origin: 'https://app.test' },
-        }),
-        makeConfig(),
-      )(undefined, decodeReply, vi.fn(), vi.fn(), loadServerAction);
+      getInput(
+        ...getRequestArgs(
+          new Request(formatRscUrl(encodeServerFunctionId(id), 'https://app.test/'), {
+            method: 'POST',
+            body: '[]',
+            headers: { origin: 'https://app.test' },
+          }),
+        ),
+        undefined,
+        decodeReply,
+        vi.fn(),
+        vi.fn(),
+        loadServerAction,
+      );
     for (const id of [
       'constructor#constructor',
       'toString#constructor',
@@ -301,7 +323,8 @@ describe('getInput server action request validation', () => {
       }),
     );
     const decodeFormState = vi.fn().mockResolvedValue(undefined);
-    const call = await bindGetInput(makeRequest({ origin: 'https://app.test' }), makeConfig())(
+    const call = await getInput(
+      ...getRequestArgs(makeRequest({ origin: 'https://app.test' })),
       undefined,
       vi.fn().mockResolvedValue([]),
       vi.fn(),
@@ -313,14 +336,20 @@ describe('getInput server action request validation', () => {
       throw new Error('expected call');
     }
     await expect(call.fn(...call.args)).resolves.toBeUndefined();
-    const form = await bindGetInput(
-      new Request('https://app.test/', {
-        method: 'POST',
-        body: new FormData(),
-        headers: { origin: 'https://app.test' },
-      }),
-      makeConfig(),
-    )(undefined, vi.fn(), vi.fn().mockResolvedValue(action), decodeFormState, vi.fn());
+    const form = await getInput(
+      ...getRequestArgs(
+        new Request('https://app.test/', {
+          method: 'POST',
+          body: new FormData(),
+          headers: { origin: 'https://app.test' },
+        }),
+      ),
+      undefined,
+      vi.fn(),
+      vi.fn().mockResolvedValue(action),
+      decodeFormState,
+      vi.fn(),
+    );
     expect(form.type).toBe('http');
     if (form.type !== 'http') {
       throw new Error('expected http');
@@ -473,14 +502,20 @@ describe('getInput server action request validation', () => {
     const formData = new FormData();
     formData.set('key', 'value');
 
-    const input = await bindGetInput(
-      new Request('https://app.test/', {
-        method: 'POST',
-        body: formData,
-        headers: { origin: 'https://evil.test' },
-      }),
-      makeConfig(),
-    )(undefined, vi.fn(), vi.fn().mockResolvedValue(null), vi.fn(), vi.fn());
+    const input = await getInput(
+      ...getRequestArgs(
+        new Request('https://app.test/', {
+          method: 'POST',
+          body: formData,
+          headers: { origin: 'https://evil.test' },
+        }),
+      ),
+      undefined,
+      vi.fn(),
+      vi.fn().mockResolvedValue(null),
+      vi.fn(),
+      vi.fn(),
+    );
 
     if (input.type !== 'http') {
       throw new Error('unreachable');
@@ -493,14 +528,20 @@ describe('getInput server action request validation', () => {
     formData.set('key', 'value');
     const decodedAction = asServerReference(vi.fn());
 
-    const input = await bindGetInput(
-      new Request('https://app.test/', {
-        method: 'POST',
-        body: formData,
-        headers: { origin: 'https://evil.test' },
-      }),
-      makeConfig(),
-    )(undefined, vi.fn(), vi.fn().mockResolvedValue(decodedAction), vi.fn(), vi.fn());
+    const input = await getInput(
+      ...getRequestArgs(
+        new Request('https://app.test/', {
+          method: 'POST',
+          body: formData,
+          headers: { origin: 'https://evil.test' },
+        }),
+      ),
+      undefined,
+      vi.fn(),
+      vi.fn().mockResolvedValue(decodedAction),
+      vi.fn(),
+      vi.fn(),
+    );
 
     if (input.type !== 'http') {
       throw new Error('unreachable');
@@ -514,14 +555,20 @@ describe('getInput server action request validation', () => {
     formData.set('key', 'value');
     const decodeAction = vi.fn().mockResolvedValue(null);
 
-    const input = await bindGetInput(
-      new Request('https://app.test/', {
-        method: 'POST',
-        body: formData,
-        headers: { origin: 'https://app.test' },
-      }),
-      makeConfig(),
-    )(undefined, vi.fn(), decodeAction, vi.fn(), vi.fn());
+    const input = await getInput(
+      ...getRequestArgs(
+        new Request('https://app.test/', {
+          method: 'POST',
+          body: formData,
+          headers: { origin: 'https://app.test' },
+        }),
+      ),
+      undefined,
+      vi.fn(),
+      decodeAction,
+      vi.fn(),
+      vi.fn(),
+    );
 
     if (input.type !== 'http') {
       throw new Error('unreachable');
@@ -536,14 +583,20 @@ describe('getInput server action request validation', () => {
     const formData = new FormData();
     formData.set('key', 'value');
 
-    const input = await bindGetInput(
-      new Request('https://app.test/', {
-        method: 'POST',
-        body: formData,
-        headers: { origin: 'https://app.test' },
-      }),
-      makeConfig(),
-    )(undefined, vi.fn(), vi.fn().mockReturnValue(null), vi.fn(), vi.fn());
+    const input = await getInput(
+      ...getRequestArgs(
+        new Request('https://app.test/', {
+          method: 'POST',
+          body: formData,
+          headers: { origin: 'https://app.test' },
+        }),
+      ),
+      undefined,
+      vi.fn(),
+      vi.fn().mockReturnValue(null),
+      vi.fn(),
+      vi.fn(),
+    );
 
     expect(input.type).toBe('http');
     if (input.type !== 'http') {
@@ -560,14 +613,20 @@ describe('getInput server action request validation', () => {
   it('resolves form action requests that name a plain export as form data', async () => {
     const exported = vi.fn();
 
-    const input = await bindGetInput(
-      new Request('https://app.test/', {
-        method: 'POST',
-        body: new FormData(),
-        headers: { origin: 'https://app.test' },
-      }),
-      makeConfig(),
-    )(undefined, vi.fn(), vi.fn().mockResolvedValue(exported), vi.fn(), vi.fn());
+    const input = await getInput(
+      ...getRequestArgs(
+        new Request('https://app.test/', {
+          method: 'POST',
+          body: new FormData(),
+          headers: { origin: 'https://app.test' },
+        }),
+      ),
+      undefined,
+      vi.fn(),
+      vi.fn().mockResolvedValue(exported),
+      vi.fn(),
+      vi.fn(),
+    );
 
     if (input.type !== 'http') {
       throw new Error('unreachable');
