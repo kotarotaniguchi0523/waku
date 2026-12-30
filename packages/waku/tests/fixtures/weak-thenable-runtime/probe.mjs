@@ -336,6 +336,57 @@ await scenario(
   },
 );
 
+if (mode === 'filter') {
+  await scenario(
+    'pre-resolved long strings preserve isolated UTF-16 surrogates',
+    async (signal) => {
+      const weak = createWeakPromise();
+      const value = 'a'.repeat(4096) + '\ud800' + 'ending';
+      weak.resolve(value);
+      const output = run({ channel: weak.promise }, { signal });
+      const root = await output.root;
+      assert.equal(await root.channel, value);
+      await output.bytes;
+    },
+  );
+}
+
+await scenario('pre-resolved long well-formed strings and pending aliases', async (signal) => {
+  const weak = createWeakPromise();
+  const pending = createWeakPromise();
+  const value = '$undefined' + '⛩️'.repeat(2048);
+  weak.resolve(value);
+  const output = run(
+    { a: weak.promise, alias: weak.promise, pending: pending.promise },
+    {
+      signal,
+      fragment: 13,
+    },
+  );
+  const root = await output.root;
+  assert.equal(root.a, root.alias);
+  assert.equal(await root.a, value);
+  await output.bytes;
+  await unused(root.pending);
+});
+
+await scenario('pre-resolved intent arrives before unrelated ordinary work', async (signal) => {
+  const weak = createWeakPromise();
+  const gate = Promise.withResolvers();
+  weak.resolve('early intent');
+  const output = run({ channel: weak.promise, ordinary: gate.promise }, { signal });
+  try {
+    const root = await output.root;
+    assert.equal(await root.channel, 'early intent');
+    assert.equal(await state(root.ordinary), 'pending');
+    gate.resolve('done');
+    assert.equal(await root.ordinary, 'done');
+    await output.bytes;
+  } finally {
+    gate.resolve('done');
+  }
+});
+
 await scenario('ordinary errors allow unused completion', async (signal) => {
   const weak = createWeakPromise();
   const output = run(

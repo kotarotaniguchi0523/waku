@@ -22,10 +22,10 @@ function controlledRender(data: Record<string, unknown>) {
 
 test('EOF completes a pending BYOB read after the weak value was published', async () => {
   const weak = createWeakPromise();
-  weak.resolve('ready');
   const { source, markers, output } = controlledRender({
     INTENT: weak.promise,
   });
+  weak.resolve('ready');
   const reader = output.getReader({ mode: 'byob' });
   source.enqueue(
     encoder.encode('1:' + JSON.stringify(await markers.INTENT) + '\n0:{"INTENT":"$@1"}\n'),
@@ -421,4 +421,49 @@ test('source completion drains marker-only chunks and queued records without out
   expect(reads).toBe(2);
   weak.resolve('too late');
   expect(await new Response(output).text()).toBe('0:{"INTENT":"$@1"}\n1:"$undefined"\n');
+});
+
+test('a fulfilled well-formed weak promise is delegated to the renderer unchanged', () => {
+  const weak = createWeakPromise();
+  weak.resolve('');
+  const data = { FIRST: weak.promise, ALIAS: weak.promise };
+  const native = new ReadableStream<Uint8Array>();
+  expect(
+    renderWithWeakPromises(data, (model) => {
+      expect(model.FIRST).toBe(weak.promise);
+      expect(model.ALIAS).toBe(weak.promise);
+      return native;
+    }),
+  ).toBe(native);
+});
+
+test('a fulfilled ill-formed weak string still uses the compatibility filter', async () => {
+  const weak = createWeakPromise();
+  const value = 'x'.repeat(4096) + '\ud800';
+  weak.resolve(value);
+  const { source, markers, output } = controlledRender({ INTENT: weak.promise });
+  expect(markers.INTENT).not.toBe(weak.promise);
+  source.enqueue(encoder.encode('1:' + JSON.stringify(await markers.INTENT) + '\n'));
+  source.close();
+  expect(await new Response(output).text()).toBe('1:' + JSON.stringify(value) + '\n');
+});
+
+test('delegates fulfilled weak promises while filtering unresolved siblings', async () => {
+  const ready = createWeakPromise();
+  const pending = createWeakPromise();
+  ready.resolve('done');
+  const { source, markers, output } = controlledRender({
+    READY: ready.promise,
+    PENDING: pending.promise,
+  });
+  expect(markers.READY).toBe(ready.promise);
+  expect(markers.PENDING).not.toBe(pending.promise);
+  source.enqueue(
+    encoder.encode(
+      '1:"done"\n2:' + JSON.stringify(await markers.PENDING) + '\n0:{"a":"$@1","b":"$@2"}\n',
+    ),
+  );
+  pending.resolve('late');
+  source.close();
+  expect(await new Response(output).text()).toBe('1:"done"\n2:"late"\n0:{"a":"$@1","b":"$@2"}\n');
 });
