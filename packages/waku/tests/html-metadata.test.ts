@@ -558,4 +558,28 @@ describe('dedupeHtmlMetadataStream', () => {
     }
     expect(await pipeBytes(chunks)).toBe('<html><head><title>日本語</title></head><body/></html>');
   });
+
+  test('handles `</head` split before `>` inside a script and at the real closing tag', async () => {
+    expect(
+      await pipe([
+        '<html><head><title>a</title><script>const s = "</head',
+        '";</script><title>b</title></head',
+        ' ><body>hi</body></html>',
+      ]),
+    ).toBe(
+      '<html><head><script>const s = "</head";</script><title>b</title></head ><body>hi</body></html>',
+    );
+  });
+
+  test('handles false partial `</he` immediately followed by `</head>` across chunks', async () => {
+    expect(
+      await pipe([
+        '<html><head><title>a</title><script>"</he',
+        '</head>"</script><title>b</title></he',
+        'ad><body>hi</body></html>',
+      ]),
+    ).toBe(
+      '<html><head><script>"</he</head>"</script><title>b</title></head><body>hi</body></html>',
+    );
+  });
 });

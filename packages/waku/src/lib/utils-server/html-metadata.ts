@@ -252,6 +252,9 @@ const scanHead = (html: string, scan: HeadScan): boolean => {
 };
 
 const findSuperseded = (spans: readonly MetadataSpan[]): MetadataSpan[] => {
+  if (spans.length < 2) {
+    return [];
+  }
   const lastStartByKey = new Map<string, number>();
   for (const span of spans) {
     if (span.declaresValue) {
@@ -265,9 +268,13 @@ const findSuperseded = (spans: readonly MetadataSpan[]): MetadataSpan[] => {
 };
 
 const spliceMetadata = (bytes: Uint8Array, spans: readonly MetadataSpan[]): Uint8Array => {
+  const superseded = findSuperseded(spans);
+  if (!superseded.length) {
+    return bytes;
+  }
   const parts: Uint8Array[] = [];
   let cursor = 0;
-  for (const span of findSuperseded(spans)) {
+  for (const span of superseded) {
     parts.push(bytes.subarray(cursor, span.start));
     cursor = span.end;
   }
@@ -276,6 +283,10 @@ const spliceMetadata = (bytes: Uint8Array, spans: readonly MetadataSpan[]): Uint
 };
 
 const DEFAULT_MAX_BUFFERED_HEAD = 1024 * 1024;
+const HEAD_CLOSE_BYTES = encoder.encode('</head');
+
+const matchesHeadCloseByte = (byte: number, index: number): boolean =>
+  index < 2 ? byte === HEAD_CLOSE_BYTES[index] : (byte | 32) === HEAD_CLOSE_BYTES[index];
 
 export const dedupeHeadMetadataForTest = (
   head: string,
@@ -292,11 +303,43 @@ export function dedupeHtmlMetadataStream(
   maxBufferedHead = DEFAULT_MAX_BUFFERED_HEAD,
 ): TransformStream<Uint8Array, Uint8Array> {
   const chunks: Uint8Array[] = [];
+  let bufferedBytes = 0;
+  let decodedBytes = 0;
   let html = '';
-  let tail = '';
-  let scanning = false;
+  let headCloseMatched = 0;
   const scan = createHeadScan(filter);
   let buffering = true;
+
+  // Locate `</head...>` in raw bytes so only the head is decoded and spliced.
+  const findHeadCloseEnd = (chunk: Uint8Array, from: number): number => {
+    let pos = from;
+    while (pos < chunk.length) {
+      if (headCloseMatched === HEAD_CLOSE_BYTES.length) {
+        const gt = chunk.indexOf(62, pos);
+        if (gt === -1) {
+          return -1;
+        }
+        headCloseMatched = 0;
+        return gt + 1;
+      }
+      if (headCloseMatched === 0) {
+        pos = chunk.indexOf(60, pos);
+        if (pos === -1) {
+          return -1;
+        }
+        headCloseMatched = 1;
+        pos++;
+        continue;
+      }
+      if (matchesHeadCloseByte(chunk[pos]!, headCloseMatched)) {
+        headCloseMatched++;
+      } else {
+        headCloseMatched = chunk[pos] === 60 ? 1 : 0;
+      }
+      pos++;
+    }
+    return -1;
+  };
 
   return new TransformStream({
     transform(chunk, controller) {
@@ -305,26 +348,47 @@ export function dedupeHtmlMetadataStream(
         return;
       }
       chunks.push(chunk);
-      const text = decoder.decode(chunk);
-      // Reading a growing head again on every chunk is quadratic in its size,
-      // and a head React renders ends at `</head>`, so the scan starts there.
-      const recent = tail + text;
-      scanning ||= /<\/head/i.test(recent);
-      tail = recent.slice(1 - '</head'.length);
-      html += text;
-      const finished = scanning && scanHead(html, scan);
-      if (!finished && html.length <= maxBufferedHead) {
+      bufferedBytes += chunk.byteLength;
+      let searchFrom = 0;
+      let headEnd = -1;
+      let finished = false;
+      let headBytes: Uint8Array | undefined;
+      while ((headEnd = findHeadCloseEnd(chunk, searchFrom)) !== -1) {
+        headBytes =
+          chunks.length === 1
+            ? chunk.subarray(0, headEnd)
+            : concatUint8Array([...chunks.slice(0, -1), chunk.subarray(0, headEnd)]);
+        html += decoder.decode(headBytes.subarray(decodedBytes));
+        decodedBytes = headBytes.byteLength;
+        if (scanHead(html, scan)) {
+          finished = true;
+          break;
+        }
+        searchFrom = headEnd;
+      }
+      if (!finished && bufferedBytes <= maxBufferedHead) {
         return;
       }
       buffering = false;
-      const bytes = concatUint8Array(chunks);
-      controller.enqueue(finished ? spliceMetadata(bytes, scan.spans) : bytes);
+      const spliced = finished && headBytes ? spliceMetadata(headBytes, scan.spans) : undefined;
+      if (spliced && spliced !== headBytes) {
+        controller.enqueue(spliced);
+        if (headEnd < chunk.byteLength) {
+          controller.enqueue(chunk.subarray(headEnd));
+        }
+      } else {
+        for (const buffered of chunks) {
+          controller.enqueue(buffered);
+        }
+      }
       chunks.length = 0;
       html = '';
     },
     flush(controller) {
-      if (buffering && chunks.length) {
-        controller.enqueue(concatUint8Array(chunks));
+      if (buffering) {
+        for (const buffered of chunks) {
+          controller.enqueue(buffered);
+        }
       }
     },
   });
