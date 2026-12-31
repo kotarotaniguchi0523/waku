@@ -24,13 +24,23 @@ export async function serializeRsc(element: unknown): Promise<Uint8Array> {
   );
 }
 
+let cachedCreateFromReadableStream:
+  | typeof import('@vitejs/plugin-rsc/react/rsc/client').createFromReadableStream
+  | undefined;
+
 /**
  * Decodes bytes from `serializeRsc` into a value to render again. Server
  * functions in it can be rendered but not called on the server.
  */
 export async function deserializeRsc(bytes: Uint8Array): Promise<unknown> {
   // Lazy import to keep the RSC client runtime out of the rsc startup graph.
-  const { createFromReadableStream } = await import('@vitejs/plugin-rsc/react/rsc/client');
+  const createFromReadableStream =
+    cachedCreateFromReadableStream ??
+    (await import('@vitejs/plugin-rsc/react/rsc/client')).createFromReadableStream;
+  // HMR can replace the decoder export.
+  if (!import.meta.hot) {
+    cachedCreateFromReadableStream = createFromReadableStream;
+  }
   return createFromReadableStream(bytesToStream(bytes), {}, { preserveServerReferences: true });
 }
 
