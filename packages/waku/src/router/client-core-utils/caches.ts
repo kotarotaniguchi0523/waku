@@ -1,4 +1,5 @@
 import {
+  unstable_combineElements as combineElements,
   unstable_isImmutableElement as isImmutableElement,
   useFetchRsc_UNSTABLE as useFetchRsc,
 } from 'waku/minimal/client';
@@ -52,6 +53,7 @@ const createRouterCache = (fetchRsc: FetchRsc) => {
   };
   const manager = createPrefetchManager();
   const staticRoutePaths = new Set<string>();
+  let immutableElements: Elements | undefined;
 
   const getPrefetchedElements = (route: RouteProps): Elements | undefined =>
     manager.getElements(encodeRequestedRoutePath(route.path));
@@ -63,6 +65,16 @@ const createRouterCache = (fetchRsc: FetchRsc) => {
     const route = getRouteFromElements(elements);
     if (route && isStaticFromElements(elements)) {
       staticRoutePaths.add(route.path);
+    }
+    const hasNewImmutable = Object.keys(elements).some(
+      (key) =>
+        !(immutableElements && Object.hasOwn(immutableElements, key)) &&
+        isImmutableElement(elements, key),
+    );
+    if (hasNewImmutable) {
+      immutableElements = combineElements(immutableElements ?? {}, elements, {
+        filter: (key) => typeof key === 'string' && isImmutableElement(elements, key),
+      });
     }
   };
 
@@ -83,12 +95,19 @@ const createRouterCache = (fetchRsc: FetchRsc) => {
       manager.prefetch(
         rscPath,
         route.query,
-        (base) =>
-          fetchRouteElements(
+        (base) => {
+          const requestBase =
+            base && immutableElements
+              ? combineElements(base, immutableElements, {
+                  filter: (key) => !Object.hasOwn(base, key),
+                })
+              : (base ?? immutableElements);
+          return fetchRouteElements(
             rscPath,
             createRscParams(route.query),
-            base ? { unstable_base: base } : {},
-          ),
+            requestBase ? { unstable_base: requestBase } : {},
+          );
+        },
         options,
       );
     },
@@ -157,6 +176,7 @@ const createRouterCache = (fetchRsc: FetchRsc) => {
     clearCaches: (): void => {
       manager.clear();
       staticRoutePaths.clear();
+      immutableElements = undefined;
     },
   };
 };

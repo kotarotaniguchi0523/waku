@@ -2,7 +2,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ETAGS_ID, IMMUTABLE_ETAG } from '../src/lib/utils-isomorphic/etags.js';
 import { createBuildIdMismatchForTest } from '../src/minimal/client-runtime.js';
-import { adoptElements } from '../src/minimal/client-utils/element-etags.js';
+import { adoptElements, collectEtags } from '../src/minimal/client-utils/element-etags.js';
 import type { FetchRsc } from '../src/minimal/client-utils/root-store.js';
 import { createRscParams, getRouterCacheForTest } from '../src/router/client-core-utils/caches.js';
 import {
@@ -251,5 +251,58 @@ describe('layer-1 router caches', () => {
     expect(fetchRsc).toHaveBeenCalledTimes(1);
     cache.prefetchRoute(route('/p', 'q=b'), { mode: 'always' });
     expect(fetchRsc).toHaveBeenCalledTimes(1);
+  });
+
+  it('prefetchRoute sends learned immutable elements as base without storing them', async () => {
+    cache.learnStaticFromElements(
+      adoptElements({
+        root: 'root-el',
+        'layout:/': 'layout-el',
+        'page:/start': 'mutable-page',
+        [ETAGS_ID]: { root: IMMUTABLE_ETAG, 'layout:/': IMMUTABLE_ETAG, 'page:/start': 'W/"m"' },
+      }),
+    );
+
+    await settlePrefetch(
+      '/next',
+      'q=1',
+      adoptElements({
+        [getRouteSlotId('/next')]: 'route-next',
+        'layout:/': 'layout-override',
+        'page:/next': 'page-1',
+        [ETAGS_ID]: {
+          [getRouteSlotId('/next')]: IMMUTABLE_ETAG,
+          'layout:/': 'layout-v2',
+          'page:/next': 'next-v1',
+        },
+      }),
+    );
+
+    expect(collectEtags(fetchRsc.mock.calls[0]?.[2]?.unstable_base ?? {})).toEqual({
+      root: IMMUTABLE_ETAG,
+      'layout:/': IMMUTABLE_ETAG,
+    });
+    expect(cache.getPrefetchedElements(route('/next'))).not.toHaveProperty('root');
+
+    fetchRsc.mockImplementationOnce(pending);
+    cache.prefetchRoute(route('/next', 'q=2'));
+    const secondEtags = collectEtags(fetchRsc.mock.calls[1]?.[2]?.unstable_base ?? {});
+    expect(Object.keys(secondEtags)).toEqual([
+      getRouteSlotId('/next'),
+      'layout:/',
+      'page:/next',
+      'root',
+    ]);
+    expect(secondEtags).toEqual({
+      [getRouteSlotId('/next')]: IMMUTABLE_ETAG,
+      'layout:/': 'layout-v2',
+      'page:/next': 'next-v1',
+      root: IMMUTABLE_ETAG,
+    });
+
+    cache.clearCaches();
+    fetchRsc.mockImplementationOnce(pending);
+    cache.prefetchRoute(route('/after-clear'));
+    expect(fetchRsc.mock.calls[2]?.[2]).toEqual({});
   });
 });
