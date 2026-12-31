@@ -1184,10 +1184,8 @@ describe('request dispatch', () => {
     expect(utils.renderHtml).not.toHaveBeenCalled();
   });
 
-  it('loads cached-elements and moduleIdsByPrefetchRegExp metadata only once', async () => {
-    const loadBuildMetadata = vi.fn(async (key: string) =>
-      key === 'defineRouter:cachedElements' ? '{}' : undefined,
-    );
+  it('loads static output and prefetch metadata only once', async () => {
+    const loadBuildMetadata = vi.fn(async (_key: string) => undefined);
     const { handleRequest } = createConfiguredRouter({
       getConfigs: async () => [dynamicRoute('/')],
     });
@@ -1204,7 +1202,10 @@ describe('request dispatch', () => {
     await request();
     const countFor = (key: string) =>
       loadBuildMetadata.mock.calls.filter(([k]) => k === key).length;
-    expect(countFor('defineRouter:cachedElements')).toBe(1);
+    expect(countFor('defineRouter:staticRouterDefinitionByRoutePath')).toBe(1);
+    expect(
+      loadBuildMetadata.mock.calls.some(([key]) => key.startsWith('defineRouter:cachedElements/')),
+    ).toBe(false);
     expect(countFor('defineRouter:moduleIdsByPrefetchRegExp')).toBe(1);
   });
 });
