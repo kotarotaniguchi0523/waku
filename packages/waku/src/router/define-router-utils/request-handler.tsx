@@ -103,10 +103,7 @@ export function createRequestHandler({
         await loadStaticOutput(loadBuildMetadata);
         const cachedElementsMetadata = await loadBuildMetadata(ROUTER_METADATA.cachedElements);
         if (cachedElementsMetadata) {
-          const cachedElements = JSON.parse(cachedElementsMetadata) as Record<string, string>;
-          for (const [cacheId, entry] of Object.entries(cachedElements)) {
-            requestElementCache.preload(cacheId, entry);
-          }
+          requestElementCache.preload(JSON.parse(cachedElementsMetadata) as Record<string, string>);
         }
       })();
       await requestElementCacheInit;

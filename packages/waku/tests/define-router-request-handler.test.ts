@@ -1184,6 +1184,34 @@ describe('request dispatch', () => {
     expect(utils.renderHtml).not.toHaveBeenCalled();
   });
 
+  it('does not decode cached elements for a dynamic API request', async () => {
+    const { handleRequest } = unstable_defineRouter({
+      resolve: async () => async () => new Response('api'),
+    });
+    const utils = makeUtils(
+      vi.fn(async (key: string) =>
+        key === 'defineRouter:cachedElements'
+          ? JSON.stringify({ 'slot/unused': btoa(JSON.stringify('unused')) })
+          : undefined,
+      ),
+    );
+    const decode = vi.spyOn(globalThis, 'atob');
+    try {
+      const response = (await handleRequest(
+        {
+          type: 'http',
+          pathname: '/api',
+          req: new Request('http://localhost/api'),
+        },
+        utils,
+      )) as Response;
+      expect(await response.text()).toBe('api');
+      expect(decode).not.toHaveBeenCalled();
+    } finally {
+      decode.mockRestore();
+    }
+  });
+
   it('loads cached-elements and moduleIdsByPrefetchRegExp metadata only once', async () => {
     const loadBuildMetadata = vi.fn(async (key: string) =>
       key === 'defineRouter:cachedElements' ? '{}' : undefined,

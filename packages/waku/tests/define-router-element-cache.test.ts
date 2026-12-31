@@ -24,8 +24,35 @@ beforeEach(() => {
 describe('element cache', () => {
   it('preload then get returns the deserialized value', async () => {
     const cache = createElementCache();
-    cache.preload('slot/x', btoa(JSON.stringify('hello')));
+    cache.preload({ 'slot/x': btoa(JSON.stringify('hello')) });
     expect(await cache.get('slot/x')).toBe('hello');
+  });
+
+  it('restores only the requested entry and reuses its serialized bytes', async () => {
+    const cache = createElementCache();
+    cache.preload({ 'slot/x': btoa(JSON.stringify('hello')), 'slot/invalid': '!' });
+    expect(cache.has('slot/x')).toBe(true);
+    expect(cache.has('slot/invalid')).toBe(true);
+    expect(cache.has('toString')).toBe(false);
+    expect(cache.get('toString')).toBeUndefined();
+    const render = vi.fn(() => 'unexpected');
+    const decode = vi.spyOn(globalThis, 'atob');
+    try {
+      await cache.set('slot/x', render);
+      expect(render).not.toHaveBeenCalled();
+      expect(decode).not.toHaveBeenCalled();
+      expect(await Promise.all([cache.get('slot/x'), cache.get('slot/x')])).toEqual([
+        'hello',
+        'hello',
+      ]);
+      expect(cache.has('slot/x')).toBe(true);
+      expect(decode).toHaveBeenCalledTimes(1);
+      expect(() => cache.get('slot/invalid')).toThrow();
+      expect(await cache.get('slot/x')).toBe('hello');
+      expect(decode).toHaveBeenCalledTimes(2);
+    } finally {
+      decode.mockRestore();
+    }
   });
 
   it('set serializes and get returns the same value', async () => {
@@ -87,7 +114,7 @@ describe('element cache', () => {
     expect(onSerialize).toHaveBeenCalledTimes(1);
     expect(onSerialize.mock.calls[0]![0]).toBe('slot/x');
     const restored = createElementCache();
-    restored.preload('slot/x', onSerialize.mock.calls[0]![1]);
+    restored.preload({ 'slot/x': onSerialize.mock.calls[0]![1] });
     expect(await restored.get('slot/x')).toBe('a');
   });
 
