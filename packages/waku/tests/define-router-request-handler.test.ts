@@ -5,6 +5,7 @@ import {
   unstable_isRenderCancellation as isRenderCancellation,
 } from '../src/minimal/server.js';
 import { createConfiguredRouter } from '../src/router/create-pages-utils/router.js';
+import { getRouterPrefetchCode } from '../src/router/define-router-utils/client-code.js';
 import {
   ACTION_LOCATION_HEADER,
   INTENT_ID,
@@ -1185,12 +1186,19 @@ describe('request dispatch', () => {
   });
 
   it('loads cached-elements and moduleIdsByPrefetchRegExp metadata only once', async () => {
-    const loadBuildMetadata = vi.fn(async (key: string) =>
-      key === 'defineRouter:cachedElements' ? '{}' : undefined,
-    );
+    const metadata = { '^/$': ['a.js', 'b.js'], '^/other$': ['b.js'] };
+    const loadBuildMetadata = vi.fn(async (key: string) => {
+      if (key === 'defineRouter:cachedElements') {
+        return '{}';
+      }
+      if (key === 'defineRouter:moduleIdsByPrefetchRegExp') {
+        return JSON.stringify(metadata);
+      }
+    });
     const { handleRequest } = createConfiguredRouter({
       getConfigs: async () => [dynamicRoute('/')],
     });
+    const utils = makeUtils(loadBuildMetadata);
     const request = () =>
       handleRequest(
         {
@@ -1198,13 +1206,45 @@ describe('request dispatch', () => {
           pathname: '/',
           req: new Request('http://localhost/'),
         },
-        makeUtils(loadBuildMetadata),
+        utils,
       );
     await request();
     await request();
+    expect(utils.renderHtml).toHaveBeenCalledTimes(2);
+    for (const [, , options] of utils.renderHtml.mock.calls) {
+      expect(options?.unstable_extraScriptContent).toBe(getRouterPrefetchCode(metadata));
+    }
     const countFor = (key: string) =>
       loadBuildMetadata.mock.calls.filter(([k]) => k === key).length;
     expect(countFor('defineRouter:cachedElements')).toBe(1);
     expect(countFor('defineRouter:moduleIdsByPrefetchRegExp')).toBe(1);
+  });
+  it('retries failed prefetch metadata and shares only completed code', async () => {
+    const metadata = { '^/$': ['a.js'] };
+    const error = new Error('prefetch metadata unavailable');
+    let attempts = 0;
+    const loadBuildMetadata = vi.fn(async (key: string) => {
+      if (key === 'defineRouter:moduleIdsByPrefetchRegExp') {
+        if (++attempts === 1) {
+          throw error;
+        }
+        return JSON.stringify(metadata);
+      }
+    });
+    const { handleRequest } = createConfiguredRouter({
+      getConfigs: async () => [dynamicRoute('/')],
+    });
+    const utils = makeUtils(loadBuildMetadata);
+    const request = () =>
+      handleRequest({ type: 'http', pathname: '/', req: new Request('http://localhost/') }, utils);
+    await expect(request()).rejects.toBe(error);
+    await Promise.all([request(), request()]);
+    const completedAttempts = attempts;
+    await request();
+    expect(attempts).toBe(completedAttempts);
+    expect(utils.renderHtml).toHaveBeenCalledTimes(3);
+    for (const [, , options] of utils.renderHtml.mock.calls) {
+      expect(options?.unstable_extraScriptContent).toBe(getRouterPrefetchCode(metadata));
+    }
   });
 });
