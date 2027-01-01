@@ -101,6 +101,81 @@ it('the server bootstrap replaces a __FLIGHT_DATA that is not its array', async 
   expect(await (await consumeInitialRscEntry()!.response).text()).toBe('chunk');
 });
 
+it('the server bootstrap ignores late pushes and removes its listener on cancel', async () => {
+  vi.stubEnv('DEV', false);
+  vi.stubGlobal('__WAKU_INITIAL_RSC__', undefined);
+  const window: { __FLIGHT_DATA?: unknown } = {};
+  const listeners = new Set<() => void>();
+  new Function('window', 'document', getBootstrapPreamble({ hydrate: false, initialRsc: true }))(
+    window,
+    {
+      readyState: 'loading',
+      addEventListener: (_type: string, listener: () => void) => listeners.add(listener),
+      removeEventListener: (_type: string, listener: () => void) => listeners.delete(listener),
+    },
+  );
+
+  const entry = consumeInitialRscEntry()!;
+  const response = await entry.response;
+  const reader = response.body!.getReader();
+  const flightData = window.__FLIGHT_DATA as { push: (...args: unknown[]) => number };
+  flightData.push('first', 'second');
+  const first = await reader.read();
+  const second = await reader.read();
+  expect(new TextDecoder().decode(first.value)).toBe('first');
+  expect(new TextDecoder().decode(second.value)).toBe('second');
+
+  await reader.cancel();
+  expect(listeners.size).toBe(0);
+  expect(() => flightData.push('late')).not.toThrow();
+});
+
+it('the server bootstrap ignores pushes after DOMContentLoaded closes the stream', async () => {
+  vi.stubEnv('DEV', false);
+  vi.stubGlobal('__WAKU_INITIAL_RSC__', undefined);
+  const window: { __FLIGHT_DATA?: unknown } = {};
+  let closeStream = () => {};
+  new Function('window', 'document', getBootstrapPreamble({ hydrate: false, initialRsc: true }))(
+    window,
+    {
+      readyState: 'loading',
+      addEventListener: (_type: string, listener: () => void) => {
+        closeStream = listener;
+      },
+    },
+  );
+
+  const entry = consumeInitialRscEntry()!;
+  const flightData = window.__FLIGHT_DATA as { push: (...args: unknown[]) => number };
+  flightData.push('before-close');
+  closeStream();
+  expect(() => flightData.push('after-close')).not.toThrow();
+  expect(await (await entry.response).text()).toBe('before-close');
+});
+
+it('the server bootstrap does not schedule a dev close timer after cancel', async () => {
+  vi.useFakeTimers();
+  vi.stubEnv('DEV', true);
+  vi.stubGlobal('__WAKU_INITIAL_RSC__', undefined);
+  const window: { __FLIGHT_DATA?: unknown } = {};
+  let onDomContentLoaded = () => {};
+  new Function('window', 'document', getBootstrapPreamble({ hydrate: false, initialRsc: true }))(
+    window,
+    {
+      readyState: 'loading',
+      addEventListener: (_type: string, listener: () => void) => {
+        onDomContentLoaded = listener;
+      },
+    },
+  );
+
+  const entry = consumeInitialRscEntry()!;
+  const reader = (await entry.response).body!.getReader();
+  await reader.cancel();
+  onDomContentLoaded();
+  expect(vi.getTimerCount()).toBe(0);
+});
+
 describe('createBootstrapScriptContent', () => {
   it('dispatches vite:preloadError on failure when a build id is set', () => {
     vi.stubEnv('WAKU_BUILD_ID', 'test-build');

@@ -3,23 +3,33 @@ import { renderToReadableStream } from 'react-dom/server.edge';
 import { DEV_BUILD_ID } from '../constants.js';
 
 // DEV: hold the stream ~5s so React's late debug-channel chunks settle before close. https://github.com/wakujs/waku/pull/2154
-const createInitialRscEntryCode = (debugId: string | undefined) =>
-  `
+const createInitialRscEntryCode = (debugId: string | undefined) => {
+  const dev = import.meta.env.DEV;
+  return `
   (() => {
     const e = {};
+    let o = 1, cl${dev ? ', tm' : ''};
     e.response = Promise.resolve(new Response(new ReadableStream({
       start(c) {
         const d = Array.isArray(window.__FLIGHT_DATA) ? window.__FLIGHT_DATA : (window.__FLIGHT_DATA = []);
         const t = new TextEncoder();
-        const f = (s) => c.enqueue(typeof s === 'string' ? t.encode(s) : s);
+        const f = (s) => { if (o) c.enqueue(typeof s === 'string' ? t.encode(s) : s); };
+        const end = () => { if (o) { o = 0; c.close(); } };
+        cl = ${dev ? '() => { if (o) tm = setTimeout(end, 5000); }' : 'end'};
         d.forEach(f);
         d.length = 0;
-        d.push = f;
-        const close = ${import.meta.env.DEV ? '() => setTimeout(() => c.close(), 5000)' : '() => c.close()'};
+        d.push = (...a) => { a.forEach(f); return 0; };
         if (document.readyState === 'loading') {
-          document.addEventListener('DOMContentLoaded', close);
+          document.addEventListener('DOMContentLoaded', cl, { once: true });
         } else {
-          close();
+          cl();
+        }
+      },
+      cancel() {
+        o = 0;
+        ${dev ? 'clearTimeout(tm);' : ''}
+        if (cl && document.removeEventListener) {
+          document.removeEventListener('DOMContentLoaded', cl);
         }
       }
     })));
@@ -30,6 +40,7 @@ const createInitialRscEntryCode = (debugId: string | undefined) =>
     .split('\n')
     .map((line) => line.trim())
     .join('');
+};
 
 const getRecoveryBuildId = (): string | undefined => {
   const buildId = import.meta.env?.WAKU_BUILD_ID;
