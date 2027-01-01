@@ -41,6 +41,70 @@ describe('injectRscPayload', () => {
     expect(flightData).toEqual(['0:"hello"\n']);
   });
 
+  test('batches same-tick Flight chunks and emits before the RSC stream closes', async () => {
+    let controller!: ReadableStreamDefaultController<Uint8Array>;
+    const rsc = new ReadableStream<Uint8Array>({
+      start(c) {
+        controller = c;
+      },
+    });
+    const html = streamFromChunks([enc.encode('<html><body></body></html>')]);
+    const reader = html.pipeThrough(injectRscPayload(rsc, { nonce: 'nonce' })).getReader();
+    const firstHtml = dec.decode((await reader.read()).value);
+    controller.enqueue(enc.encode('first'));
+    controller.enqueue(enc.encode(' second'));
+    const firstScript = dec.decode((await reader.read()).value);
+    expect(runFlightScripts(firstScript, { __FLIGHT_DATA: { tagName: 'A' } })).toEqual([
+      'first second',
+    ]);
+    expect(firstScript).toContain('Array.isArray(self.__FLIGHT_DATA)');
+
+    controller.enqueue(enc.encode(' third'));
+    controller.close();
+    let rest = '';
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) {
+        break;
+      }
+      rest += dec.decode(value, { stream: true });
+    }
+    rest += dec.decode();
+    expect(rest).toContain('<script nonce="nonce">self.__FLIGHT_DATA.push(');
+    expect(rest).not.toContain('Array.isArray(self.__FLIGHT_DATA)');
+    expect(runFlightScripts(firstHtml + firstScript + rest)).toEqual(['first second', ' third']);
+    expect(rest.endsWith('</body></html>')).toBe(true);
+  });
+
+  test('flushes incomplete Flight bytes at EOF after an earlier batch', async () => {
+    let controller!: ReadableStreamDefaultController<Uint8Array>;
+    const rsc = new ReadableStream<Uint8Array>({
+      start(c) {
+        controller = c;
+      },
+    });
+    const html = streamFromChunks([enc.encode('<html><body></body></html>')]);
+    const reader = html.pipeThrough(injectRscPayload(rsc)).getReader();
+    await reader.read();
+    controller.enqueue(new Uint8Array([0x61, 0xf0, 0x9f]));
+    const firstScript = dec.decode((await reader.read()).value);
+    expect(runFlightScripts(firstScript)).toEqual(['a']);
+    controller.close();
+    let rest = '';
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) {
+        break;
+      }
+      rest += dec.decode(value, { stream: true });
+    }
+    rest += dec.decode();
+    expect(rest).toContain('<script>self.__FLIGHT_DATA.push(');
+    expect(await new Blob(runFlightScripts(firstScript + rest)).bytes()).toEqual(
+      new Uint8Array([0x61, 0xf0, 0x9f]),
+    );
+  });
+
   test('escapes nonce attributes and handles non-ASCII nonces with binary data', async () => {
     const html = streamFromChunks([enc.encode('<html><body></body></html>')]);
     const payload = new Uint8Array([0xff, 0x00, 0xfe, 0x01]);
@@ -317,6 +381,6 @@ describe('injectRscPayload', () => {
     for (let i = 0; i < 6; i++) {
       expect(out).toContain(`<div id="d${i}">content</div>`);
     }
-    expect(runFlightScripts(out)).toEqual(['r1', 'r2']);
+    expect(runFlightScripts(out).join('')).toBe('r1r2');
   });
 });

@@ -1,12 +1,9 @@
-import { concatUint8Array } from '../utils-isomorphic/stream.js';
-
 const encoder = new TextEncoder();
 const utf8Decoder = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true });
 const TRAILER_BYTES = encoder.encode('</body></html>');
 const EMPTY = new Uint8Array(0);
 const FLIGHT_DATA_PUSH =
   '(Array.isArray(self.__FLIGHT_DATA)?self.__FLIGHT_DATA:self.__FLIGHT_DATA=[]).push(';
-const SCRIPT_PREFIX = `<script>${FLIGHT_DATA_PUSH}`;
 const SCRIPT_SUFFIX = ')</script>';
 const BASE64_DECODE_PREFIX =
   '(b=>{if(Uint8Array.fromBase64)return Uint8Array.fromBase64(b);let s=atob(b),u=new Uint8Array(s.length),i=s.length;while(i--)u[i]=s.charCodeAt(i);return u})("';
@@ -142,28 +139,10 @@ const bytesToBase64 = (bytes: Uint8Array) => {
   return btoa(binary);
 };
 
-const writeTextChunk = (
-  text: string,
-  controller: ReadableStreamDefaultController<Uint8Array>,
-  scriptPrefix: string,
-) => {
-  const payload = escapeScript(JSON.stringify(text));
-  controller.enqueue(encoder.encode(scriptPrefix + payload + SCRIPT_SUFFIX));
-};
+const textPayload = (text: string) => escapeScript(JSON.stringify(text));
 
-const writeBase64Chunk = (
-  bytes: Uint8Array,
-  controller: ReadableStreamDefaultController<Uint8Array>,
-  scriptPrefix: string,
-) => {
-  const script =
-    scriptPrefix +
-    BASE64_DECODE_PREFIX +
-    bytesToBase64(bytes) +
-    BASE64_DECODE_SUFFIX +
-    SCRIPT_SUFFIX;
-  controller.enqueue(encoder.encode(script));
-};
+const base64Payload = (bytes: Uint8Array) =>
+  BASE64_DECODE_PREFIX + bytesToBase64(bytes) + BASE64_DECODE_SUFFIX;
 
 const decodeUtf8 = (bytes: Uint8Array) => {
   try {
@@ -174,11 +153,7 @@ const decodeUtf8 = (bytes: Uint8Array) => {
 };
 
 // Keep valid UTF-8 text slices in large mixed text+binary chunks as strings to avoid base64 bloat.
-const writeMixedChunk = (
-  bytes: Uint8Array,
-  controller: ReadableStreamDefaultController<Uint8Array>,
-  scriptPrefix: string,
-) => {
+const writeMixedChunk = (bytes: Uint8Array, writePayload: (payload: string) => void) => {
   let offset = 0;
   while (offset < bytes.byteLength) {
     let end = Math.min(offset + MIXED_SPLIT_BYTES, bytes.byteLength);
@@ -191,52 +166,11 @@ const writeMixedChunk = (
     const slice = bytes.subarray(offset, end);
     const text = decodeUtf8(slice);
     if (text !== null) {
-      writeTextChunk(text, controller, scriptPrefix);
+      writePayload(textPayload(text));
     } else {
-      writeBase64Chunk(slice, controller, scriptPrefix);
+      writePayload(base64Payload(slice));
     }
     offset = end;
-  }
-};
-
-const writeRscStream = async (
-  reader: ReadableStreamDefaultReader<Uint8Array>,
-  controller: ReadableStreamDefaultController<Uint8Array>,
-  scriptPrefix: string,
-  isStopped: () => boolean,
-) => {
-  let pending: Uint8Array = EMPTY;
-
-  while (!isStopped()) {
-    const { done, value: chunk } = await reader.read();
-    if (done || isStopped()) {
-      break;
-    }
-    if (chunk.byteLength === 0) {
-      continue;
-    }
-    const bytes = pending.byteLength > 0 ? concatUint8Array([pending, chunk]) : chunk;
-    const incomplete = getTrailingIncompleteUtf8Length(bytes);
-    const head = incomplete ? bytes.subarray(0, bytes.byteLength - incomplete) : bytes;
-
-    const text = head.byteLength > 0 ? decodeUtf8(head) : '';
-    if (text !== null) {
-      if (text.length > 0) {
-        writeTextChunk(text, controller, scriptPrefix);
-      }
-      pending = incomplete ? bytes.slice(bytes.byteLength - incomplete) : EMPTY;
-    } else {
-      if (bytes.byteLength > MIXED_SPLIT_BYTES) {
-        writeMixedChunk(bytes, controller, scriptPrefix);
-      } else {
-        writeBase64Chunk(bytes, controller, scriptPrefix);
-      }
-      pending = EMPTY;
-    }
-  }
-
-  if (!isStopped() && pending.byteLength > 0) {
-    writeBase64Chunk(pending, controller, scriptPrefix);
   }
 };
 
@@ -256,10 +190,13 @@ export function injectRscPayload(
   let resolvePull: (() => void) | null = null;
 
   const nonce = options?.nonce ? escapeAttr(options.nonce) : '';
-  const scriptPrefix = nonce ? `<script nonce="${nonce}">${FLIGHT_DATA_PUSH}` : SCRIPT_PREFIX;
+  const scriptTag = nonce ? `<script nonce="${nonce}">` : '<script>';
+  let scriptPrefix = scriptTag + FLIGHT_DATA_PUSH;
 
   const buffered: Uint8Array[] = [];
+  const rscBuffered: Uint8Array[] = [];
   let pendingTail: Uint8Array = EMPTY;
+  let pendingRsc: Uint8Array = EMPTY;
   let timeout: ReturnType<typeof setTimeout> | null = null;
 
   const clearTimer = () => {
@@ -292,7 +229,9 @@ export function injectRscPayload(
     stopped = true;
     clearTimer();
     buffered.length = 0;
+    rscBuffered.length = 0;
     pendingTail = EMPTY;
+    pendingRsc = EMPTY;
     releasePull();
     cancelRsc(reason);
     if (errorOutput) {
@@ -330,6 +269,59 @@ export function injectRscPayload(
     }
   };
 
+  const writePayload = (payload: string) => {
+    outController.enqueue(encoder.encode(scriptPrefix + payload + SCRIPT_SUFFIX));
+    scriptPrefix = scriptTag + 'self.__FLIGHT_DATA.push(';
+  };
+
+  const flushRscChunks = (done = false) => {
+    if (rscBuffered.length === 0 && !done) {
+      return;
+    }
+    const bytes = mergeChunks(pendingRsc, rscBuffered);
+    rscBuffered.length = 0;
+    if (bytes.byteLength === 0) {
+      return;
+    }
+    const incomplete = getTrailingIncompleteUtf8Length(bytes);
+    const head = incomplete ? bytes.subarray(0, bytes.byteLength - incomplete) : bytes;
+    if (head.byteLength > 0) {
+      const text = decodeUtf8(head);
+      if (text !== null) {
+        writePayload(textPayload(text));
+      } else if (head.byteLength > MIXED_SPLIT_BYTES) {
+        writeMixedChunk(head, writePayload);
+      } else {
+        writePayload(base64Payload(head));
+      }
+    }
+    pendingRsc = incomplete ? bytes.slice(bytes.byteLength - incomplete) : EMPTY;
+    if (done && pendingRsc.byteLength > 0) {
+      writePayload(base64Payload(pendingRsc));
+      pendingRsc = EMPTY;
+    }
+  };
+
+  const readRsc = async (reader: ReadableStreamDefaultReader<Uint8Array>) => {
+    while (!stopped) {
+      const { done, value } = await reader.read();
+      if (stopped) {
+        return;
+      }
+      if (done) {
+        flushRscChunks(true);
+        if (buffered.length === 0) {
+          clearTimer();
+        }
+        return;
+      }
+      if (value.byteLength > 0) {
+        rscBuffered.push(value);
+        scheduleFlush();
+      }
+    }
+  };
+
   const startRsc = () => {
     if (startedRsc || stopped) {
       return;
@@ -342,7 +334,7 @@ export function injectRscPayload(
       return;
     }
 
-    void writeRscStream(rscReader, outController, scriptPrefix, () => stopped)
+    void readRsc(rscReader)
       .catch((err) => stop(err, true))
       .finally(() => {
         try {
@@ -365,6 +357,7 @@ export function injectRscPayload(
         return;
       }
       try {
+        flushRscChunks();
         flushBufferedChunks();
       } catch (err) {
         stop(err, true);
