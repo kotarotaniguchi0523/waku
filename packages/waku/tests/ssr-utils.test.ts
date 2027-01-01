@@ -59,25 +59,29 @@ describe('createHtmlFallback', () => {
   });
 });
 
-it('the client consumes the payload emitted by server bootstrap once', async () => {
-  vi.stubEnv('DEV', false);
-  vi.stubGlobal('__WAKU_INITIAL_RSC__', undefined);
-  const chunks = ['first', new TextEncoder().encode('second')];
-  const window = { __FLIGHT_DATA: chunks };
-  const code = getBootstrapPreamble({
-    hydrate: false,
-    initialRsc: true,
-    debugId: 'initial-debug-id',
-  });
-  new Function('window', 'document', code)(window, {
-    readyState: 'complete',
-  });
+it.each(['interactive', 'complete'])(
+  'the client consumes the payload emitted by server bootstrap once when readyState is %s',
+  async (readyState) => {
+    vi.stubEnv('DEV', false);
+    vi.stubGlobal('__WAKU_INITIAL_RSC__', undefined);
+    const chunks = ['first', new TextEncoder().encode('second')];
+    const window = { __FLIGHT_DATA: chunks };
+    const code = getBootstrapPreamble({
+      hydrate: false,
+      initialRsc: true,
+      debugId: 'initial-debug-id',
+    });
+    new Function('window', 'document', code)(window, {
+      readyState,
+    });
 
-  const entry = consumeInitialRscEntry();
-  expect(entry?.debugId).toBe('initial-debug-id');
-  expect(consumeInitialRscEntry()).toBeUndefined();
-  expect(await (await entry!.response).text()).toBe('firstsecond');
-});
+    const entry = consumeInitialRscEntry();
+    expect(entry?.debugId).toBe('initial-debug-id');
+    expect(consumeInitialRscEntry()).toBeUndefined();
+    expect(() => window.__FLIGHT_DATA.push('late')).not.toThrow();
+    expect(await (await entry!.response).text()).toBe('firstsecond');
+  },
+);
 
 it('the server bootstrap replaces a __FLIGHT_DATA that is not its array', async () => {
   vi.stubEnv('DEV', false);

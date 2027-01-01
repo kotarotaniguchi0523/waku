@@ -1,4 +1,4 @@
-import { describe, expect, test } from 'vitest';
+import { describe, expect, test, vi } from 'vitest';
 import { injectRscPayload } from '../src/lib/utils-server/rsc-html-stream.js';
 
 const enc = new TextEncoder();
@@ -192,6 +192,22 @@ describe('injectRscPayload', () => {
     expect(await new Blob(flightData).bytes()).toEqual(subarray);
   });
 
+  test('uses Uint8Array.fromBase64 for binary Flight data when available', async () => {
+    const html = streamFromChunks([enc.encode('<html><body></body></html>')]);
+    const payload = new Uint8Array([0xff, 0xfe, 1, 2, 3]);
+    const out = await readText(html.pipeThrough(injectRscPayload(streamFromChunks([payload]))));
+    const fromBase64 = vi.fn((base64: string) => Uint8Array.from(Buffer.from(base64, 'base64')));
+    const BrowserUint8Array = class extends Uint8Array {
+      static fromBase64 = fromBase64;
+    };
+    const self = { __FLIGHT_DATA: [] };
+    const script = out.match(/<script>([\s\S]*?)<\/script>/)![1]!;
+    new Function('self', 'Uint8Array', script)(self, BrowserUint8Array);
+
+    expect(fromBase64).toHaveBeenCalledOnce();
+    expect(self.__FLIGHT_DATA).toEqual([payload]);
+  });
+
   test('keeps valid UTF-8 slices as text inside large mixed text and binary chunks', async () => {
     const html = streamFromChunks([enc.encode('<html><body></body></html>')]);
     const text = 'a' + '😀'.repeat(20_000);
@@ -264,7 +280,7 @@ describe('injectRscPayload', () => {
     expect(runFlightScripts(out)).toEqual(['only-rsc']);
   });
 
-  test('cancels both upstream streams immediately even while awaiting slow RSC stream', async () => {
+  test('settles concurrent read and cancel while awaiting a slow RSC stream', async () => {
     let htmlCancelled = false;
     let rscCancelled = false;
 
@@ -290,7 +306,9 @@ describe('injectRscPayload', () => {
     const reader = out.getReader();
     const first = await reader.read();
     expect(dec.decode(first.value)).toBe('<html><body>hi');
-    await reader.cancel('client disconnected');
+    await expect(
+      Promise.all([reader.read(), reader.cancel('client disconnected')]),
+    ).resolves.toEqual([{ done: true, value: undefined }, undefined]);
     expect(rscCancelled).toBe(true);
     expect(htmlCancelled).toBe(false);
   });
