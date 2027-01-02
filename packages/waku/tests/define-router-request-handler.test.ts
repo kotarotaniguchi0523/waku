@@ -1190,26 +1190,14 @@ describe('request dispatch', () => {
     });
     const utils = makeUtils(
       vi.fn(async (key: string) =>
-        key === 'defineRouter:cachedElements'
-          ? JSON.stringify({ 'slot/unused': btoa(JSON.stringify('unused')) })
-          : undefined,
+        key === 'defineRouter:cachedElements' ? JSON.stringify({ 'slot/unused': '!' }) : undefined,
       ),
     );
-    const decode = vi.spyOn(globalThis, 'atob');
-    try {
-      const response = (await handleRequest(
-        {
-          type: 'http',
-          pathname: '/api',
-          req: new Request('http://localhost/api'),
-        },
-        utils,
-      )) as Response;
-      expect(await response.text()).toBe('api');
-      expect(decode).not.toHaveBeenCalled();
-    } finally {
-      decode.mockRestore();
-    }
+    const response = (await handleRequest(
+      { type: 'http', pathname: '/api', req: new Request('http://localhost/api') },
+      utils,
+    )) as Response;
+    expect(await response.text()).toBe('api');
   });
 
   it('loads cached-elements and moduleIdsByPrefetchRegExp metadata only once', async () => {
