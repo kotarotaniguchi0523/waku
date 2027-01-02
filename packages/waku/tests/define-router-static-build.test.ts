@@ -414,7 +414,7 @@ describe('define-router handleBuild', () => {
     const unusedKey = 'defineRouter:cachedElements/slot/unused';
     buildMetadata.set(unusedKey, '!');
     const loadBuildMetadata = vi.fn(async (key: string) => {
-      // Slow down cached element loads so two concurrent first requests overlap.
+      // Delay loads to overlap concurrent first requests.
       if (key.startsWith('defineRouter:cachedElements/')) {
         await new Promise((r) => setTimeout(r, 30));
       }
