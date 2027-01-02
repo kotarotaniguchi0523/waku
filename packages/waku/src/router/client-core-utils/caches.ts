@@ -66,16 +66,10 @@ const createRouterCache = (fetchRsc: FetchRsc) => {
     if (route && isStaticFromElements(elements)) {
       staticRoutePaths.add(route.path);
     }
-    const hasNewImmutable = Object.keys(elements).some(
-      (key) =>
-        !(immutableElements && Object.hasOwn(immutableElements, key)) &&
-        isImmutableElement(elements, key),
-    );
-    if (hasNewImmutable) {
-      immutableElements = combineElements(immutableElements ?? {}, elements, {
-        filter: (key) => typeof key === 'string' && isImmutableElement(elements, key),
-      });
-    }
+    const retained = combineElements({}, elements, {
+      filter: (key) => typeof key === 'string' && isImmutableElement(elements, key),
+    });
+    immutableElements = Object.keys(retained).length ? retained : undefined;
   };
 
   return {

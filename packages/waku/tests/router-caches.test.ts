@@ -305,4 +305,17 @@ describe('layer-1 router caches', () => {
     cache.prefetchRoute(route('/after-clear'));
     expect(fetchRsc.mock.calls[2]?.[2]).toEqual({});
   });
+  it('prefetch only advertises immutable slots in the latest retained elements', () => {
+    cache.learnStaticFromElements(
+      adoptElements({ old: 'previous', [ETAGS_ID]: { old: IMMUTABLE_ETAG } }),
+    );
+    cache.learnStaticFromElements(
+      adoptElements({ current: 'current', [ETAGS_ID]: { current: IMMUTABLE_ETAG } }),
+    );
+    fetchRsc.mockImplementationOnce(pending);
+    cache.prefetchRoute(route('/next'));
+    expect(collectEtags(fetchRsc.mock.calls[0]?.[2]?.unstable_base ?? {})).toEqual({
+      current: IMMUTABLE_ETAG,
+    });
+  });
 });
