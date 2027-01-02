@@ -422,3 +422,16 @@ test('source completion drains marker-only chunks and queued records without out
   weak.resolve('too late');
   expect(await new Response(output).text()).toBe('0:{"INTENT":"$@1"}\n1:"$undefined"\n');
 });
+
+test('preserves multi-row, length-prefixed, and marker-like records around a mid-chunk marker', async () => {
+  const weak = createWeakPromise();
+  const { source, markers, output } = controlledRender({ INTENT: weak.promise });
+  const lookalike = '2:' + JSON.stringify('waku-weak-00000000-0000-0000-0000-000000000000') + '\n';
+  const before = lookalike + '3:b4,ABCD4:{"before":true}\n';
+  const after = '5:b2,XY0:{"INTENT":"$@1"}\n';
+  source.enqueue(
+    encoder.encode(before + '1:' + JSON.stringify(await markers.INTENT) + '\n' + after),
+  );
+  source.close();
+  expect(await new Response(output).text()).toBe(before + after + '1:"$undefined"\n');
+});
