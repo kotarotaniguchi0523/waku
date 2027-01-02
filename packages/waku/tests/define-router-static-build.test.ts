@@ -137,12 +137,10 @@ describe('define-router handleBuild', () => {
     // at build time so the runtime can serve them without invoking the
     // renderer (which is essential for safely pruning their source files).
     expect(layoutRenderer).toHaveBeenCalled();
-    const cached = saveBuildMetadata.mock.calls.find(
-      ([key]) => key === 'defineRouter:cachedElements',
+    expect(saveBuildMetadata).toHaveBeenCalledWith(
+      'defineRouter:cachedElements/slot/layout:/nested',
+      expect.any(String),
     );
-    expect(cached, 'cachedElements should be saved').toBeDefined();
-    const cachedEntries = JSON.parse(cached![1]);
-    expect(Object.keys(cachedEntries)).toContain('slot/layout:/nested');
     // routeElement is keyed by the path template (not a concrete path)
     // so a single cache entry covers every concrete instance under
     // a slug/wildcard route.
@@ -150,7 +148,10 @@ describe('define-router handleBuild', () => {
       { type: 'literal', name: 'nested' },
       { type: 'group', name: 'name' },
     ])}`;
-    expect(Object.keys(cachedEntries)).toContain(templateRouteKey);
+    expect(saveBuildMetadata).toHaveBeenCalledWith(
+      'defineRouter:cachedElements/' + templateRouteKey,
+      expect.any(String),
+    );
   });
 
   it('provides the request to static renders and to the static HTML', async () => {
@@ -235,11 +236,10 @@ describe('define-router handleBuild', () => {
     });
 
     expect(sliceRenderer).toHaveBeenCalled();
-    const cached = saveBuildMetadata.mock.calls.find(
-      ([key]) => key === 'defineRouter:cachedElements',
+    expect(saveBuildMetadata).toHaveBeenCalledWith(
+      'defineRouter:cachedElements/slot/slice:my-slice',
+      expect.any(String),
     );
-    expect(cached).toBeDefined();
-    expect(Object.keys(JSON.parse(cached![1]))).toContain('slot/slice:my-slice');
   });
 
   it('warns when a static API response has metadata its file cannot keep', async () => {
@@ -375,7 +375,7 @@ describe('define-router handleBuild', () => {
     });
   });
 
-  it('hydrates cached elements before any concurrent first request can read them', async () => {
+  it('restores requested cached elements on concurrent first requests', async () => {
     // Build phase: produce the build metadata.
     const buildSave = vi.fn().mockResolvedValue(undefined);
     const buildRouter = createConfiguredRouter({
@@ -411,10 +411,11 @@ describe('define-router handleBuild', () => {
       getConfigs: async () => [],
     });
 
+    const unusedKey = 'defineRouter:cachedElements/slot/unused';
+    buildMetadata.set(unusedKey, '!');
     const loadBuildMetadata = vi.fn(async (key: string) => {
-      // Slow down the cachedElements load so two concurrent first requests
-      // both have a chance to enter the init block before it resolves.
-      if (key === 'defineRouter:cachedElements') {
+      // Delay loads to overlap concurrent first requests.
+      if (key.startsWith('defineRouter:cachedElements/')) {
         await new Promise((r) => setTimeout(r, 30));
       }
       return buildMetadata.get(key);
@@ -444,6 +445,12 @@ describe('define-router handleBuild', () => {
         throw result.reason;
       }
     }
+    const callsFor = (key: string) =>
+      loadBuildMetadata.mock.calls.filter(([k]) => k === key).length;
+    expect(callsFor('defineRouter:cachedElements/slot/root')).toBe(1);
+    expect(callsFor(unusedKey)).toBe(0);
+    await runtimeRouter.handleRequest(makeReq(), utils);
+    expect(callsFor('defineRouter:cachedElements/slot/root')).toBe(1);
   });
 
   it('serves a static route from the build output once the router stops resolving it', async () => {
@@ -1377,11 +1384,9 @@ describe('define-router handleBuild', () => {
     expect(generated.has(`dist/${encodeSliceId('sb')}.txt`)).toBe(true);
     expect(generated.has('dist/S/caf\u00e9.txt')).toBe(true);
 
-    const cachedElements = JSON.parse(savedMetadata.get('defineRouter:cachedElements')!) as Record<
-      string,
-      string
-    >;
-    expect(Object.keys(cachedElements).length).toBeGreaterThan(0);
+    expect(
+      [...savedMetadata.keys()].some((key) => key.startsWith('defineRouter:cachedElements/')),
+    ).toBe(true);
     expect(
       Object.keys(
         JSON.parse(savedMetadata.get('defineRouter:staticRouterDefinitionByRoutePath')!),

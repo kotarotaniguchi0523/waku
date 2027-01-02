@@ -21,7 +21,7 @@ import {
   parseActionLocation,
   parseRoutePath,
 } from '../isomorphic-utils/router-protocol.js';
-import { ROUTER_METADATA } from './build-metadata.js';
+import { ROUTER_METADATA, getCachedElementMetadataKey } from './build-metadata.js';
 import { getRouterPrefetchCode } from './client-code.js';
 import { createElementCache } from './element-cache.js';
 import { getRouteIntent, runWithRouterStore, setServerFunctionContext } from './request-store.js';
@@ -63,8 +63,11 @@ export function createRequestHandler({
     loadBuildMetadata: (key: string) => Promise<string | undefined>,
   ) => Promise<void>;
 }): HandleRequest {
-  const requestElementCache = createElementCache();
-  let requestElementCacheInit: Promise<void> | undefined;
+  let loadMetadata: ((key: string) => Promise<string | undefined>) | undefined;
+  const requestElementCache = createElementCache(undefined, (cacheId) =>
+    loadMetadata?.(getCachedElementMetadataKey(cacheId)),
+  );
+  let staticOutputInit: Promise<void> | undefined;
   let cachedModuleIdsByPrefetchRegExp: Record<string, string[]> | undefined;
 
   return async (input, { renderRsc, renderHtml, renderHtmlFallback, loadBuildMetadata }) => {
@@ -99,17 +102,9 @@ export function createRequestHandler({
           },
           options,
         );
-      requestElementCacheInit ??= (async () => {
-        await loadStaticOutput(loadBuildMetadata);
-        const cachedElementsMetadata = await loadBuildMetadata(ROUTER_METADATA.cachedElements);
-        if (cachedElementsMetadata) {
-          const cachedElements = JSON.parse(cachedElementsMetadata) as Record<string, string>;
-          for (const [cacheId, entry] of Object.entries(cachedElements)) {
-            requestElementCache.preload(cacheId, entry);
-          }
-        }
-      })();
-      await requestElementCacheInit;
+      loadMetadata ??= loadBuildMetadata;
+      staticOutputInit ??= loadStaticOutput(loadBuildMetadata);
+      await staticOutputInit;
       const getModuleIdsByPrefetchRegExp = async () => {
         if (!cachedModuleIdsByPrefetchRegExp) {
           cachedModuleIdsByPrefetchRegExp = JSON.parse(

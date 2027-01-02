@@ -12,7 +12,7 @@ import {
   getRouteSlotId,
   isSliceSlotId,
 } from '../isomorphic-utils/router-protocol.js';
-import { ROUTER_METADATA } from './build-metadata.js';
+import { ROUTER_METADATA, getCachedElementMetadataKey } from './build-metadata.js';
 import { getRouterPrefetchCode } from './client-code.js';
 import { createElementCache, getElementCacheId } from './element-cache.js';
 import { runWithRouterStore } from './request-store.js';
@@ -293,7 +293,9 @@ export function createBuildHandler({
       htmlTasks.forEach((task) => runTask(() => task(prefetchCode)));
     }
     await waitForTasks();
-    await utils.saveBuildMetadata(ROUTER_METADATA.cachedElements, JSON.stringify(cachedElements));
+    for (const [id, entry] of Object.entries(cachedElements)) {
+      await utils.saveBuildMetadata(getCachedElementMetadataKey(id), entry);
+    }
     await utils.saveBuildMetadata(
       ROUTER_METADATA.moduleIdsByPrefetchRegExp,
       JSON.stringify(moduleIdsByPrefetchRegExp),

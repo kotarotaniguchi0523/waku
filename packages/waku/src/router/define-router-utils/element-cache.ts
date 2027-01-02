@@ -16,11 +16,35 @@ const base64ToBytes = (base64: string) =>
 
 type CacheId = string;
 
-export function createElementCache(onSerialize?: (cacheId: CacheId, data: string) => void) {
+export function createElementCache(
+  onSerialize?: (cacheId: CacheId, data: string) => void,
+  loadSerialized?: (cacheId: CacheId) => Promise<string | undefined> | undefined,
+) {
   const cache = new Map<CacheId, Promise<Uint8Array>>();
+  const pendingLoadById = new Map<CacheId, Promise<void>>();
   return {
     preload: (cacheId: CacheId, data: string) => {
       cache.set(cacheId, Promise.resolve(base64ToBytes(data)));
+    },
+    load: (cacheId: CacheId) => {
+      if (!loadSerialized || cache.has(cacheId)) {
+        return;
+      }
+      let pending = pendingLoadById.get(cacheId);
+      if (!pending) {
+        pending = (async () => {
+          try {
+            const data = await loadSerialized(cacheId);
+            if (data !== undefined && !cache.has(cacheId)) {
+              cache.set(cacheId, Promise.resolve(base64ToBytes(data)));
+            }
+          } finally {
+            pendingLoadById.delete(cacheId);
+          }
+        })();
+        pendingLoadById.set(cacheId, pending);
+      }
+      return pending;
     },
     has: (cacheId: CacheId) => cache.has(cacheId),
     get: (cacheId: CacheId) =>
@@ -57,10 +81,16 @@ export function cacheElementSource(
         ...source,
         render: async () => {
           if (!cache.has(cacheId)) {
-            if (!populate) {
-              return source.render();
+            const pending = cache.load(cacheId);
+            if (pending) {
+              await pending;
             }
-            await cache.set(cacheId, source.render);
+            if (!cache.has(cacheId)) {
+              if (!populate) {
+                return source.render();
+              }
+              await cache.set(cacheId, source.render);
+            }
           }
           return cache.get(cacheId);
         },

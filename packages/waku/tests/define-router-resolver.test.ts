@@ -848,9 +848,10 @@ describe('defineRouter route resolver', () => {
       const elements = utils.renderRsc.mock.calls[0]![0];
       expect(elements).toHaveProperty(INTENT_ID, null);
       expect(elements[IS_STATIC_ID]).toBe(true);
-      const cached = JSON.parse(metadata.get('defineRouter:cachedElements')!);
       const routeCacheId = cacheKey ? 'key/' + cacheKey : 'slot/route:/built';
-      expect(cached[routeCacheId]).toBe(btoa(JSON.stringify('route')));
+      expect(metadata.get('defineRouter:cachedElements/' + routeCacheId)).toBe(
+        btoa(JSON.stringify('route')),
+      );
     },
   );
 
@@ -1050,8 +1051,8 @@ describe('defineRouter route resolver', () => {
         unstable_registerPrunableFile: vi.fn(),
       });
       expect(saveBuildMetadata).toHaveBeenCalledWith(
-        'defineRouter:cachedElements',
-        expect.stringContaining('slot/root'),
+        'defineRouter:cachedElements/slot/root',
+        expect.any(String),
       );
     } finally {
       deserialize.mockReset().mockImplementation(implementation);

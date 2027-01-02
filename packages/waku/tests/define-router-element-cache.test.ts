@@ -91,6 +91,31 @@ describe('element cache', () => {
     expect(await restored.get('slot/x')).toBe('a');
   });
 
+  it('deduplicates concurrent on-demand loads and retries after a load error', async () => {
+    const pending = Promise.withResolvers<string | undefined>();
+    const loadSerialized = vi
+      .fn<(cacheId: string) => Promise<string | undefined>>()
+      .mockImplementationOnce(() => pending.promise)
+      .mockResolvedValueOnce(btoa(JSON.stringify('loaded')));
+    const cache = createElementCache(undefined, loadSerialized);
+    const source = cacheElementSource(
+      { immutable: true, render: vi.fn(() => 'fallback') },
+      'slot/lazy',
+      cache,
+    );
+
+    const failure = new Error('transient load error');
+    const first = expect(source.render()).rejects.toBe(failure);
+    const second = expect(source.render()).rejects.toBe(failure);
+    expect(loadSerialized).toHaveBeenCalledTimes(1);
+    pending.reject(failure);
+    await Promise.all([first, second]);
+
+    await expect(source.render()).resolves.toBe('loaded');
+    await expect(source.render()).resolves.toBe('loaded');
+    expect(loadSerialized).toHaveBeenCalledTimes(2);
+  });
+
   it('slot and path-spec cache ids are stable', () => {
     expect(getSlotCacheIdForTest('main')).toBe('slot/main');
     expect(getSlotCacheIdForTest('main')).toBe(getSlotCacheIdForTest('main'));
