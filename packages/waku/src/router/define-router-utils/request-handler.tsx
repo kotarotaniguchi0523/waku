@@ -65,7 +65,7 @@ export function createRequestHandler({
 }): HandleRequest {
   const requestElementCache = createElementCache();
   let requestElementCacheInit: Promise<void> | undefined;
-  let cachedModuleIdsByPrefetchRegExp: Record<string, string[]> | undefined;
+  let cachedPrefetchCode: string | undefined;
 
   return async (input, { renderRsc, renderHtml, renderHtmlFallback, loadBuildMetadata }) => {
     const renderIntentRsc = async (): ReturnType<HandleRequest> => {
@@ -110,14 +110,6 @@ export function createRequestHandler({
         }
       })();
       await requestElementCacheInit;
-      const getModuleIdsByPrefetchRegExp = async () => {
-        if (!cachedModuleIdsByPrefetchRegExp) {
-          cachedModuleIdsByPrefetchRegExp = JSON.parse(
-            (await loadBuildMetadata(ROUTER_METADATA.moduleIdsByPrefetchRegExp)) || '{}',
-          );
-        }
-        return cachedModuleIdsByPrefetchRegExp!;
-      };
 
       // html has to carry every slot, so a client etag must not omit one
       const clientEtags = (input.type !== 'http' && input.etags) || {};
@@ -274,9 +266,11 @@ export function createRequestHandler({
             {
               formState,
               status,
-              unstable_extraScriptContent: getRouterPrefetchCode(
-                await getModuleIdsByPrefetchRegExp(),
-              ),
+              unstable_extraScriptContent: (cachedPrefetchCode ??= getRouterPrefetchCode(
+                JSON.parse(
+                  (await loadBuildMetadata(ROUTER_METADATA.moduleIdsByPrefetchRegExp)) || '{}',
+                ),
+              )),
             },
           );
           const replacement = renderIntentResponse(pathname);

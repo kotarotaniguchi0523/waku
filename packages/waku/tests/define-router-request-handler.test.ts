@@ -5,6 +5,7 @@ import {
   unstable_isRenderCancellation as isRenderCancellation,
 } from '../src/minimal/server.js';
 import { createConfiguredRouter } from '../src/router/create-pages-utils/router.js';
+import { getRouterPrefetchCode } from '../src/router/define-router-utils/client-code.js';
 import {
   ACTION_LOCATION_HEADER,
   INTENT_ID,
@@ -25,6 +26,8 @@ import {
 const intentPromise = expect.objectContaining({
   then: expect.any(Function),
 });
+
+vi.mock('../src/router/define-router-utils/client-code.js', { spy: true });
 
 vi.mock('../src/server.js', () => ({
   deserializeRsc: vi.fn().mockResolvedValue(null),
@@ -1184,27 +1187,30 @@ describe('request dispatch', () => {
     expect(utils.renderHtml).not.toHaveBeenCalled();
   });
 
-  it('loads cached-elements and moduleIdsByPrefetchRegExp metadata only once', async () => {
-    const loadBuildMetadata = vi.fn(async (key: string) =>
-      key === 'defineRouter:cachedElements' ? '{}' : undefined,
-    );
+  it('loads build metadata and generates prefetch code only once', async () => {
+    const metadata = { '^/$': ['a.js'] };
+    const loadBuildMetadata = vi.fn(async (key: string) => {
+      if (key === 'defineRouter:cachedElements') {
+        return '{}';
+      }
+      if (key === 'defineRouter:moduleIdsByPrefetchRegExp') {
+        return JSON.stringify(metadata);
+      }
+    });
     const { handleRequest } = createConfiguredRouter({
       getConfigs: async () => [dynamicRoute('/')],
     });
-    const request = () =>
-      handleRequest(
-        {
-          type: 'http',
-          pathname: '/',
-          req: new Request('http://localhost/'),
-        },
-        makeUtils(loadBuildMetadata),
+    const utils = makeUtils(loadBuildMetadata);
+    vi.mocked(getRouterPrefetchCode).mockClear();
+    for (let i = 0; i < 2; i++) {
+      await handleRequest(
+        { type: 'http', pathname: '/', req: new Request('http://localhost/') },
+        utils,
       );
-    await request();
-    await request();
-    const countFor = (key: string) =>
-      loadBuildMetadata.mock.calls.filter(([k]) => k === key).length;
-    expect(countFor('defineRouter:cachedElements')).toBe(1);
-    expect(countFor('defineRouter:moduleIdsByPrefetchRegExp')).toBe(1);
+    }
+    expect(getRouterPrefetchCode).toHaveBeenCalledExactlyOnceWith(metadata);
+    for (const key of ['defineRouter:cachedElements', 'defineRouter:moduleIdsByPrefetchRegExp']) {
+      expect(loadBuildMetadata.mock.calls.filter(([k]) => k === key)).toHaveLength(1);
+    }
   });
 });
