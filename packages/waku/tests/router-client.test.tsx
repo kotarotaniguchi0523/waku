@@ -3946,7 +3946,6 @@ describe('Router integration', () => {
       prefetchHook.mockClear();
       vi.mocked(preloadModule).mockClear();
 
-      // Same-path query change and reload keep current route modules; no redundant preload.
       await act(async () => {
         await capture.router!.push('/beta?tab=2');
       });
@@ -3956,7 +3955,6 @@ describe('Router integration', () => {
       expect(prefetchHook).not.toHaveBeenCalled();
       expect(preloadModule).not.toHaveBeenCalled();
 
-      // Browser history navigation (popstate) preloads the popped target path.
       events.length = 0;
       window.history.replaceState({}, '', '/gamma');
       await act(async () => {
