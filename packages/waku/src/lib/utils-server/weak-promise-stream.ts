@@ -101,7 +101,7 @@ export function renderWithWeakPromises(
   const entriesByMarker = new Map<string, Entry>();
   for (const [key, value] of Object.entries(data)) {
     const state = getWeakPromise(value);
-    // React serializes long strings as UTF-8, which cannot preserve isolated surrogates.
+    // React's UTF-8 encoding loses lone surrogates.
     if (!state || state.value?.isWellFormed?.()) {
       continue;
     }
