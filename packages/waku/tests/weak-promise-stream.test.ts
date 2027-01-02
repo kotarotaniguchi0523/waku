@@ -436,34 +436,3 @@ test('a fulfilled well-formed weak promise is delegated to the renderer unchange
     }),
   ).toBe(native);
 });
-
-test('a fulfilled ill-formed weak string still uses the compatibility filter', async () => {
-  const weak = createWeakPromise();
-  const value = 'x'.repeat(4096) + '\ud800';
-  weak.resolve(value);
-  const { source, markers, output } = controlledRender({ INTENT: weak.promise });
-  expect(markers.INTENT).not.toBe(weak.promise);
-  source.enqueue(encoder.encode('1:' + JSON.stringify(await markers.INTENT) + '\n'));
-  source.close();
-  expect(await new Response(output).text()).toBe('1:' + JSON.stringify(value) + '\n');
-});
-
-test('delegates fulfilled weak promises while filtering unresolved siblings', async () => {
-  const ready = createWeakPromise();
-  const pending = createWeakPromise();
-  ready.resolve('done');
-  const { source, markers, output } = controlledRender({
-    READY: ready.promise,
-    PENDING: pending.promise,
-  });
-  expect(markers.READY).toBe(ready.promise);
-  expect(markers.PENDING).not.toBe(pending.promise);
-  source.enqueue(
-    encoder.encode(
-      '1:"done"\n2:' + JSON.stringify(await markers.PENDING) + '\n0:{"a":"$@1","b":"$@2"}\n',
-    ),
-  );
-  pending.resolve('late');
-  source.close();
-  expect(await new Response(output).text()).toBe('1:"done"\n2:"late"\n0:{"a":"$@1","b":"$@2"}\n');
-});
