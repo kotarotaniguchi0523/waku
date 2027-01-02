@@ -21,11 +21,7 @@ const runBuildWithServerEntry = async (rootDir: string, entrySource: string): Pr
   const builder = {
     config: {
       root: rootDir,
-      environments: {
-        rsc: {
-          build: { outDir: rscOutDir },
-        },
-      },
+      environments: { rsc: { build: { outDir: rscOutDir } } },
     },
   } as unknown as ViteBuilder;
   await buildApp.handler.call({} as never, builder);
@@ -45,13 +41,9 @@ test('creates a shared output directory only once per build', async ({ onTestFin
     `
 export const unstable_serverEntry = {
   async build({ emitFile }) {
-    const body = (text) => new Response(text).body;
-    await Promise.all([
-      emitFile('public/shared/a.txt', body('a')),
-      emitFile('public/shared/b.txt', body('b')),
-      emitFile('public/other/c.txt', body('c')),
-    ]);
-    await emitFile('public/shared/d.txt', body('d'));
+    const emit = (name) => emitFile('public/' + name, new Response(name).body);
+    await Promise.all([emit('shared/a'), emit('shared/b'), emit('other/c')]);
+    await emit('shared/d');
   },
 };
 `,
@@ -60,9 +52,7 @@ export const unstable_serverEntry = {
   const dirs = vi.mocked(mkdir).mock.calls.map(([dir]) => path.normalize(String(dir)));
   expect(dirs.filter((dir) => dir === path.join(rootDir, 'dist/public/shared'))).toHaveLength(1);
   for (const file of ['shared/a', 'shared/b', 'shared/d', 'other/c']) {
-    expect(readFileSync(path.join(rootDir, 'dist/public', file + '.txt'), 'utf8')).toBe(
-      file.at(-1),
-    );
+    expect(readFileSync(path.join(rootDir, 'dist/public', file), 'utf8')).toBe(file);
   }
 });
 
@@ -77,15 +67,15 @@ import { rejects } from 'node:assert/strict';
 import { unlink } from 'node:fs/promises';
 export const unstable_serverEntry = {
   async build({ emitFile }) {
-    const empty = () => new ReadableStream({ start(c) { c.close(); } });
-    await emitFile('public/clash', empty());
-    await rejects(emitFile('public/clash/child.txt', empty()), { code: 'EEXIST' });
+    const emit = (name) => emitFile('public/' + name, new Response(name).body);
+    await emit('clash');
+    await rejects(emit('clash/child'), { code: 'EEXIST' });
     await unlink(new URL('../public/clash', import.meta.url));
-    await emitFile('public/clash/child.txt', empty());
+    await emit('clash/child');
   },
 };
 `,
   );
 
-  expect(readFileSync(path.join(rootDir, 'dist/public/clash/child.txt'))).toEqual(Buffer.alloc(0));
+  expect(readFileSync(path.join(rootDir, 'dist/public/clash/child'), 'utf8')).toBe('clash/child');
 });
