@@ -178,6 +178,34 @@ describe('produceMultiplexedStream/consumeMultiplexedStream', () => {
     );
   });
 
+  test('preserves independent payloads across coalesced and split frames', async () => {
+    const source = produceMultiplexedStream(async (callback) => {
+      await callback('日本語', bytesToStream(new Uint8Array([0, 255, 128])));
+      await callback('beta', bytesToStream(new Uint8Array([1, 2, 3])));
+    });
+    const [start, chunk, ...rest] = await readAllChunks(source);
+    const input = new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(concatUint8([start!, chunk!.subarray(0, -1)]));
+        controller.enqueue(concatUint8([chunk!.subarray(-1), ...rest]));
+        controller.close();
+      },
+    });
+    const received = new Map<string, Uint8Array>();
+    await consumeMultiplexedStream(input, async (key, stream) => {
+      const chunks = await readAllChunks(stream);
+      expect(chunks).toHaveLength(1);
+      const payload = chunks[0]!;
+      expect(payload.buffer.byteLength).toBe(payload.byteLength);
+      received.set(key, payload);
+    });
+    const first = received.get('日本語')!;
+    const second = received.get('beta')!;
+    expect(first).toEqual(new Uint8Array([0, 255, 128]));
+    expect(second).toEqual(new Uint8Array([1, 2, 3]));
+    expect(first.buffer).not.toBe(second.buffer);
+  });
+
   test('propagates stream errors to the consumer stream', async () => {
     const source = produceMultiplexedStream(async (callback) => {
       let sent = false;

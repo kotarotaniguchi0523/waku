@@ -130,16 +130,16 @@ const createFrameDispatcher = ({
       if (buffer.length < headerLen) {
         break;
       }
-      const key = decoder.decode(buffer.slice(3, 3 + keyLen));
+      const key = decoder.decode(buffer.subarray(3, 3 + keyLen));
 
       if (frameType === FRAME_START) {
         onStart(key);
-        buffer = buffer.slice(headerLen);
+        buffer = buffer.subarray(headerLen);
         continue;
       }
       if (frameType === FRAME_END) {
         onEnd(key);
-        buffer = buffer.slice(headerLen);
+        buffer = buffer.subarray(headerLen);
         continue;
       }
       // chunk or error: need 4 byte payload length
@@ -160,7 +160,11 @@ const createFrameDispatcher = ({
       } else {
         throw new Error(`Unknown frame type: ${frameType}`);
       }
-      buffer = buffer.slice(totalLen);
+      buffer = buffer.subarray(totalLen);
+    }
+    // Release consumed bytes between chunks.
+    if (buffer.byteOffset > 0) {
+      buffer = buffer.slice();
     }
   };
 };
