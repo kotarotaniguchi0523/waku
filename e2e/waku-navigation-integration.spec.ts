@@ -347,7 +347,7 @@ test.describe('waku-navigation', () => {
           .navigate('/hello/latest')
           .finished?.catch(() => {});
       });
-      // the newer navigation is loading; its URL commits with its response
+      // The URL commits with the response.
       await latestRequested.promise;
       await releaseRedirect();
       // the late redirect page stays on screen while /hello/latest is held
