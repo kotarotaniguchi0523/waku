@@ -27,7 +27,6 @@ const toBytes = (value: unknown): Uint8Array => {
 
 const writeStreamToFile = async (destFile: string, body: ReadableStream) => {
   const reader = body.getReader();
-  let readDone = false;
   try {
     await mkdir(joinPath(destFile, '..'), { recursive: true });
     const file = await open(destFile, 'w');
@@ -46,7 +45,6 @@ const writeStreamToFile = async (destFile: string, body: ReadableStream) => {
       while (true) {
         const { done, value } = await reader.read();
         if (done) {
-          readDone = true;
           break;
         }
         const chunk = toBytes(value);
@@ -64,11 +62,9 @@ const writeStreamToFile = async (destFile: string, body: ReadableStream) => {
       await file.close();
     }
   } catch (error) {
-    if (!readDone) {
-      // Awaiting cancel on a tee branch deadlocks while its sibling is open,
-      // while leaving it uncancelled deadlocks the sibling's cancel().
-      void reader.cancel(error).catch(() => {});
-    }
+    // Awaiting cancel on a tee branch can deadlock while its sibling is open.
+    // Preserve the original write error even if cancellation fails.
+    void reader.cancel(error).catch(() => {});
     throw error;
   } finally {
     reader.releaseLock();
