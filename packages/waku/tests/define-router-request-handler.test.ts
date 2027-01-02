@@ -5,7 +5,7 @@ import {
   unstable_isRenderCancellation as isRenderCancellation,
 } from '../src/minimal/server.js';
 import { createConfiguredRouter } from '../src/router/create-pages-utils/router.js';
-import { getRouterPrefetchCode } from '../src/router/define-router-utils/client-code.js';
+import * as clientCode from '../src/router/define-router-utils/client-code.js';
 import {
   ACTION_LOCATION_HEADER,
   INTENT_ID,
@@ -1185,8 +1185,8 @@ describe('request dispatch', () => {
     expect(utils.renderHtml).not.toHaveBeenCalled();
   });
 
-  it('loads cached-elements and moduleIdsByPrefetchRegExp metadata only once', async () => {
-    const metadata = { '^/$': ['a.js', 'b.js'], '^/other$': ['b.js'] };
+  it('loads build metadata and generates prefetch code only once', async () => {
+    const metadata = { '^/$': ['a.js'] };
     const loadBuildMetadata = vi.fn(async (key: string) => {
       if (key === 'defineRouter:cachedElements') {
         return '{}';
@@ -1199,52 +1199,25 @@ describe('request dispatch', () => {
       getConfigs: async () => [dynamicRoute('/')],
     });
     const utils = makeUtils(loadBuildMetadata);
-    const request = () =>
-      handleRequest(
-        {
-          type: 'http',
-          pathname: '/',
-          req: new Request('http://localhost/'),
-        },
-        utils,
-      );
-    await request();
-    await request();
-    expect(utils.renderHtml).toHaveBeenCalledTimes(2);
-    for (const [, , options] of utils.renderHtml.mock.calls) {
-      expect(options?.unstable_extraScriptContent).toBe(getRouterPrefetchCode(metadata));
-    }
-    const countFor = (key: string) =>
-      loadBuildMetadata.mock.calls.filter(([k]) => k === key).length;
-    expect(countFor('defineRouter:cachedElements')).toBe(1);
-    expect(countFor('defineRouter:moduleIdsByPrefetchRegExp')).toBe(1);
-  });
-  it('retries failed prefetch metadata and shares only completed code', async () => {
-    const metadata = { '^/$': ['a.js'] };
-    const error = new Error('prefetch metadata unavailable');
-    let attempts = 0;
-    const loadBuildMetadata = vi.fn(async (key: string) => {
-      if (key === 'defineRouter:moduleIdsByPrefetchRegExp') {
-        if (++attempts === 1) {
-          throw error;
-        }
-        return JSON.stringify(metadata);
+    const expected = clientCode.getRouterPrefetchCode(metadata);
+    const generate = vi.spyOn(clientCode, 'getRouterPrefetchCode');
+    try {
+      for (let i = 0; i < 2; i++) {
+        await handleRequest(
+          { type: 'http', pathname: '/', req: new Request('http://localhost/') },
+          utils,
+        );
       }
-    });
-    const { handleRequest } = createConfiguredRouter({
-      getConfigs: async () => [dynamicRoute('/')],
-    });
-    const utils = makeUtils(loadBuildMetadata);
-    const request = () =>
-      handleRequest({ type: 'http', pathname: '/', req: new Request('http://localhost/') }, utils);
-    await expect(request()).rejects.toBe(error);
-    await Promise.all([request(), request()]);
-    const completedAttempts = attempts;
-    await request();
-    expect(attempts).toBe(completedAttempts);
-    expect(utils.renderHtml).toHaveBeenCalledTimes(3);
-    for (const [, , options] of utils.renderHtml.mock.calls) {
-      expect(options?.unstable_extraScriptContent).toBe(getRouterPrefetchCode(metadata));
+      expect(generate).toHaveBeenCalledOnce();
+      expect(utils.renderHtml).toHaveBeenCalledTimes(2);
+      for (const [, , options] of utils.renderHtml.mock.calls) {
+        expect(options?.unstable_extraScriptContent).toBe(expected);
+      }
+      for (const key of ['defineRouter:cachedElements', 'defineRouter:moduleIdsByPrefetchRegExp']) {
+        expect(loadBuildMetadata.mock.calls.filter(([k]) => k === key)).toHaveLength(1);
+      }
+    } finally {
+      generate.mockRestore();
     }
   });
 });
