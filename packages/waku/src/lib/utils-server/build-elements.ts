@@ -28,17 +28,14 @@ export async function buildElements(
     Object.entries(elementSources).map(async ([slotId, elementSource]) => {
       const rawEtag = elementSource.immutable ? IMMUTABLE_ETAG : await elementSource.getEtag?.();
       const etag: Etag | undefined = isValidEtag(rawEtag) ? rawEtag : undefined;
-      if (
-        etag !== undefined &&
-        Object.hasOwn(clientEtags, slotId) &&
-        etag === clientEtags[slotId]
-      ) {
+      const clientEtag = Object.hasOwn(clientEtags, slotId) ? clientEtags[slotId] : undefined;
+      if (etag !== undefined && etag === clientEtag) {
         return;
       }
       elements[slotId] = await elementSource.render();
       if (etag !== undefined) {
         etags[slotId] = etag;
-      } else if (Object.hasOwn(clientEtags, slotId) && clientEtags[slotId] !== undefined) {
+      } else if (clientEtag !== undefined) {
         etags[slotId] = '';
       }
     }),
