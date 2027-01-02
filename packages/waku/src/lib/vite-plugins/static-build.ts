@@ -28,7 +28,6 @@ const toBytes = (value: unknown): Uint8Array => {
 const writeStreamToFile = async (destFile: string, body: ReadableStream) => {
   const reader = body.getReader();
   try {
-    await mkdir(joinPath(destFile, '..'), { recursive: true });
     const file = await open(destFile, 'w');
     try {
       const chunks: Uint8Array[] = [];
@@ -63,7 +62,6 @@ const writeStreamToFile = async (destFile: string, body: ReadableStream) => {
     }
   } catch (error) {
     // Awaiting cancel on a tee branch can deadlock while its sibling is open.
-    // Preserve the original write error even if cancellation fails.
     void reader.cancel(error).catch(() => {});
     throw error;
   } finally {
@@ -113,6 +111,7 @@ export function staticBuildPlugin({
             throw new Error('Invalid filePath: ' + filePath);
           }
           progress.update(`generating a file ${pc.dim(filePath)}`);
+          await mkdir(joinPath(destFile, '..'), { recursive: true });
           await writeStreamToFile(destFile, body);
         };
         const entryPath = path.join(viteConfig.environments.rsc!.build.outDir, 'index.js');
