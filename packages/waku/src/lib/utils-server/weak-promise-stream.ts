@@ -101,7 +101,8 @@ export function renderWithWeakPromises(
   const entriesByMarker = new Map<string, Entry>();
   for (const [key, value] of Object.entries(data)) {
     const state = getWeakPromise(value);
-    if (!state) {
+    // React's UTF-8 encoding loses lone surrogates.
+    if (!state || state.value?.isWellFormed?.()) {
       continue;
     }
     let entry = entriesByState.get(state);

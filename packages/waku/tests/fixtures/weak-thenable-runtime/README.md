@@ -19,7 +19,8 @@ or resolve undefined. Consumers must treat both as absence of an intent and
 must not depend on observing unused completion through the promise alone.
 
 `renderRsc` uses `weak-promise-stream.ts` with stable and experimental React.
-The filter replaces top-level weak promises with settled marker promises,
+Already fulfilled weak promises with well-formed strings pass directly to React.
+Otherwise the filter replaces top-level weak promises with settled marker promises,
 suppresses their marker rows, and publishes resolved strings at complete Flight
 record boundaries. On ordinary stream completion it resolves unused references
 with undefined.
