@@ -6,13 +6,18 @@ const encoder = new TextEncoder();
 // Sentinel modules that record evaluation. Mock factories are lazy, so these
 // counters only move when something actually pulls the module in.
 const evaluated = vi.hoisted(() => ({ client: 0, server: 0 }));
+const decoderExport = vi.hoisted(() => vi.fn());
 
 vi.mock('@vitejs/plugin-rsc/react/rsc/client', () => {
   evaluated.client += 1;
+  const createFromReadableStream = vi.fn(async (stream: ReadableStream<Uint8Array>) =>
+    decoder.decode(new Uint8Array(await new Response(stream).arrayBuffer())),
+  );
   return {
-    createFromReadableStream: vi.fn(async (stream: ReadableStream<Uint8Array>) =>
-      decoder.decode(new Uint8Array(await new Response(stream).arrayBuffer())),
-    ),
+    get createFromReadableStream() {
+      decoderExport();
+      return createFromReadableStream;
+    },
   };
 });
 
@@ -47,7 +52,12 @@ test('the RSC client runtime is evaluated only when deserializing', async () => 
   await expect(deserializeRsc(bytes)).resolves.toBe('cached element');
   expect(evaluated.client).toBe(1);
 
-  // The dynamic import is cached, so repeat calls do not re-evaluate it.
-  await expect(deserializeRsc(bytes)).resolves.toBe('cached element');
+  const reads = decoderExport.mock.calls.length;
+  expect(reads).toBeGreaterThan(0);
+  await expect(Promise.all([deserializeRsc(bytes), deserializeRsc(bytes)])).resolves.toEqual([
+    'cached element',
+    'cached element',
+  ]);
   expect(evaluated.client).toBe(1);
+  expect(decoderExport).toHaveBeenCalledTimes(reads);
 });
