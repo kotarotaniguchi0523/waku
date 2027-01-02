@@ -3896,6 +3896,62 @@ describe('Router integration', () => {
     view.unmount();
   });
 
+  test('preloads route modules before fetching on push, replace, and popstate', async () => {
+    const events: string[] = [];
+    installRefetch(
+      vi.fn<RefetchInner>(async (rscPath) => {
+        events.push(`fetch:${rscPath}`);
+        const routePath = '/' + rscPath.slice(2);
+        return {
+          [unstable_getRouteSlotId(routePath)]: <Probe />,
+          [ROUTE_ID]: [routePath, ''],
+          [IS_STATIC_ID]: false,
+        };
+      }),
+    );
+    const capture = { router: null as RouterApi | null };
+    const Probe = makeProbe(capture);
+    (globalThis as Record<string, unknown>).__WAKU_ROUTER_PREFETCH__ = (
+      path: string,
+      callback: (id: string) => void,
+    ) => {
+      events.push(`preload:${path}`);
+      callback(`/assets${path}.js`);
+    };
+
+    const view = await renderRouter(
+      { initialRoute: { path: '/start', query: '', hash: '' } },
+      {
+        [unstable_getRouteSlotId('/start')]: <Probe />,
+        [ROUTE_ID]: ['/start', ''],
+        [IS_STATIC_ID]: false,
+      },
+    );
+
+    try {
+      await act(() => capture.router!.push('/alpha'));
+      await act(() => capture.router!.replace('/beta'));
+      await act(() => capture.router!.push('/beta?tab=2'));
+      window.history.replaceState({}, '', '/gamma');
+      await act(async () => {
+        window.dispatchEvent(new PopStateEvent('popstate'));
+      });
+      await flush();
+      expect(events).toEqual([
+        'preload:/alpha',
+        'fetch:R/alpha',
+        'preload:/beta',
+        'fetch:R/beta',
+        'fetch:R/beta',
+        'preload:/gamma',
+        'fetch:R/gamma',
+      ]);
+      expect(preloadModule).toHaveBeenCalledTimes(3);
+    } finally {
+      view.unmount();
+    }
+  });
+
   test('a build mismatch drops an idle prefetch without reloading', async () => {
     const pending = createDeferred<Record<string, unknown>>();
     prefetchRsc.mockReturnValue(pending.promise);

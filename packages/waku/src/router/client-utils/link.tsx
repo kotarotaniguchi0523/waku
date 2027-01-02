@@ -217,11 +217,9 @@ export function Link({
       return;
     }
     if (url.href !== window.location.href) {
-      const route = parseRoute(url);
-      preloadRouteModules(route.path);
       dispatchChangeRoute(
         changeRoute,
-        route,
+        parseRoute(url),
         {
           shouldScroll: scroll ?? shouldScrollByDefault(url),
           history: 'push',

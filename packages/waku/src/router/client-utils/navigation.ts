@@ -39,6 +39,7 @@ import {
   isStaticFromElements,
 } from '../isomorphic-utils/router-protocol.js';
 import { canPaintInstantOverlay, useStartInstantPaint } from './instant-navigation.js';
+import { preloadRouteModules } from './route-prefetch.js';
 import { dispatchChangeRoute } from './router-context.js';
 import type { ChangeRoute, ChangeRouteOptions } from './router-context.js';
 import {
@@ -324,6 +325,9 @@ export function useNavigation(
         request.base = options.refetch === false ? patch : combineElements(base, patch);
         void mergeElements(patch, mergeWithCachedRoute);
         return;
+      }
+      if (options.adopt === undefined && requestedPathChanged) {
+        preloadRouteModules(nextRoute.path);
       }
       const initialFollows = options.follows ?? 0;
       const instantResponse = options.instant
