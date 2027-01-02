@@ -12,7 +12,12 @@ const createInitialRscEntryCode = (debugId: string | undefined) =>
     e.response = Promise.resolve(new Response(new ReadableStream({
       start(c) {
         const t = new TextEncoder();
-        const f = (s) => Uint8Array.from(atob(s), (x) => x.charCodeAt(0));
+        const f = (s) => {
+          if (Uint8Array.fromBase64) return Uint8Array.fromBase64(s);
+          const b = atob(s), u = new Uint8Array(b.length);
+          for (let i = b.length; i--;) u[i] = b.charCodeAt(i);
+          return u;
+        };
         globalThis.__WAKU_PUSH__ = (s, isBase64) => c.enqueue(isBase64 ? f(s) : t.encode(s));
         document.addEventListener('DOMContentLoaded', () => ${import.meta.env.DEV ? `setTimeout(() => c.close(), ${DEBUG_CHANNEL_SETTLE_MS})` : 'c.close()'});
       }
