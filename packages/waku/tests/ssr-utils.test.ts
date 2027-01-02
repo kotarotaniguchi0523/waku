@@ -106,7 +106,7 @@ it('cleans up listener and dev settle timer when the initial RSC stream is cance
 
   const entry = consumeInitialRscEntry();
   const response = await entry!.response;
-  // Cancel after DOMContentLoaded arms the dev settle timer.
+  // Arm the dev settle timer.
   document.dispatchEvent(new Event('DOMContentLoaded'));
   await response.body!.cancel();
   expect(removeSpy).toHaveBeenCalledWith('DOMContentLoaded', expect.any(Function));
