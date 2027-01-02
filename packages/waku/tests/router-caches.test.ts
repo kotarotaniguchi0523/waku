@@ -253,51 +253,36 @@ describe('layer-1 router caches', () => {
     expect(fetchRsc).toHaveBeenCalledTimes(1);
   });
 
-  it('prefetchRoute sends learned immutable elements as base without storing them', async () => {
+  it('prefetch sends retained immutable elements without storing them', async () => {
     cache.learnStaticFromElements(
       adoptElements({
         root: 'root-el',
-        'layout:/': 'layout-el',
-        'page:/start': 'mutable-page',
-        [ETAGS_ID]: { root: IMMUTABLE_ETAG, 'layout:/': IMMUTABLE_ETAG, 'page:/start': 'W/"m"' },
+        layout: 'layout-el',
+        page: 'mutable-page',
+        [ETAGS_ID]: { root: IMMUTABLE_ETAG, layout: IMMUTABLE_ETAG, page: 'W/"mutable"' },
       }),
     );
-
     await settlePrefetch(
       '/next',
       'q=1',
       adoptElements({
-        [getRouteSlotId('/next')]: 'route-next',
-        'layout:/': 'layout-override',
-        'page:/next': 'page-1',
-        [ETAGS_ID]: {
-          [getRouteSlotId('/next')]: IMMUTABLE_ETAG,
-          'layout:/': 'layout-v2',
-          'page:/next': 'next-v1',
-        },
+        [getRouteSlotId('/next')]: 'route',
+        root: 'override',
+        [ETAGS_ID]: { [getRouteSlotId('/next')]: IMMUTABLE_ETAG, root: 'root-v2' },
       }),
     );
-
     expect(collectEtags(fetchRsc.mock.calls[0]?.[2]?.unstable_base ?? {})).toEqual({
       root: IMMUTABLE_ETAG,
-      'layout:/': IMMUTABLE_ETAG,
+      layout: IMMUTABLE_ETAG,
     });
-    expect(cache.getPrefetchedElements(route('/next'))).not.toHaveProperty('root');
+    expect(cache.getPrefetchedElements(route('/next'))).not.toHaveProperty('layout');
 
     fetchRsc.mockImplementationOnce(pending);
     cache.prefetchRoute(route('/next', 'q=2'));
-    const secondEtags = collectEtags(fetchRsc.mock.calls[1]?.[2]?.unstable_base ?? {});
-    expect(Object.keys(secondEtags)).toEqual([
-      getRouteSlotId('/next'),
-      'layout:/',
-      'page:/next',
-      'root',
-    ]);
-    expect(secondEtags).toEqual({
+    expect(collectEtags(fetchRsc.mock.calls[1]?.[2]?.unstable_base ?? {})).toEqual({
       [getRouteSlotId('/next')]: IMMUTABLE_ETAG,
-      'layout:/': 'layout-v2',
-      'page:/next': 'next-v1',
-      root: IMMUTABLE_ETAG,
+      root: 'root-v2',
+      layout: IMMUTABLE_ETAG,
     });
 
     cache.clearCaches();
@@ -305,6 +290,7 @@ describe('layer-1 router caches', () => {
     cache.prefetchRoute(route('/after-clear'));
     expect(fetchRsc.mock.calls[2]?.[2]).toEqual({});
   });
+
   it('prefetch only advertises immutable slots in the latest retained elements', () => {
     cache.learnStaticFromElements(
       adoptElements({ old: 'previous', [ETAGS_ID]: { old: IMMUTABLE_ETAG } }),

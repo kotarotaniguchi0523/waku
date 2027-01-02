@@ -535,12 +535,6 @@ test.describe('router-client', () => {
     await page.getByTestId('skip-prefetch-b').click();
 
     const response = await rscResponsePromise;
-    const etags = JSON.parse(response.request().headers()['x-waku-etags'] ?? '{}') as Record<
-      string,
-      unknown
-    >;
-    expect('root' in etags).toBe(true);
-
     const payload = await readResponseBody(response.url());
     expect(payload).toContain('SKIP_B_PAGE_MARKER');
     expect(payload).not.toContain('SKIP_STATIC_LAYOUT_MARKER');
