@@ -1,9 +1,6 @@
-import fs from 'node:fs';
-import { mkdir } from 'node:fs/promises';
+import { mkdir, open } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import path from 'node:path';
-import { Readable } from 'node:stream';
-import { pipeline } from 'node:stream/promises';
 import { pathToFileURL } from 'node:url';
 import { getPluginApi } from '@vitejs/plugin-rsc';
 import pc from 'picocolors';
@@ -12,6 +9,71 @@ import { createProgressLogger } from '../utils-build/progress-logger.js';
 import { pruneBuildOutput } from '../utils-build/prune-build.js';
 import { joinPath } from '../utils-isomorphic/path.js';
 import type { PreviewServer } from '../vite-rsc/preview.js';
+
+const WRITE_BATCH_BYTES = 64 * 1024;
+
+const toBytes = (value: unknown): Uint8Array => {
+  if (value instanceof Uint8Array) {
+    return value;
+  }
+  if (typeof value === 'string') {
+    return Buffer.from(value);
+  }
+  if (ArrayBuffer.isView(value)) {
+    return new Uint8Array(value.buffer, value.byteOffset, value.byteLength);
+  }
+  throw new TypeError(`Unexpected stream chunk type: ${typeof value}`);
+};
+
+const writeStreamToFile = async (destFile: string, body: ReadableStream) => {
+  const reader = body.getReader();
+  let readDone = false;
+  try {
+    await mkdir(joinPath(destFile, '..'), { recursive: true });
+    const file = await open(destFile, 'w');
+    try {
+      const chunks: Uint8Array[] = [];
+      let bufferedBytes = 0;
+      const flush = async () => {
+        if (bufferedBytes === 0) {
+          return;
+        }
+        const bytes = chunks.length === 1 ? chunks[0]! : Buffer.concat(chunks, bufferedBytes);
+        chunks.length = 0;
+        bufferedBytes = 0;
+        await file.writeFile(bytes);
+      };
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) {
+          readDone = true;
+          break;
+        }
+        const chunk = toBytes(value);
+        if (chunk.byteLength === 0) {
+          continue;
+        }
+        chunks.push(chunk);
+        bufferedBytes += chunk.byteLength;
+        if (bufferedBytes >= WRITE_BATCH_BYTES) {
+          await flush();
+        }
+      }
+      await flush();
+    } finally {
+      await file.close();
+    }
+  } catch (error) {
+    if (!readDone) {
+      // Awaiting cancel on a tee branch deadlocks while its sibling is open,
+      // while leaving it uncancelled deadlocks the sibling's cancel().
+      void reader.cancel(error).catch(() => {});
+    }
+    throw error;
+  } finally {
+    reader.releaseLock();
+  }
+};
 
 const resolveModuleId = (moduleId: string, rootDir: string) => {
   if (moduleId.startsWith('file://')) {
@@ -55,11 +117,7 @@ export function staticBuildPlugin({
             throw new Error('Invalid filePath: ' + filePath);
           }
           progress.update(`generating a file ${pc.dim(filePath)}`);
-          await mkdir(joinPath(destFile, '..'), { recursive: true });
-          await pipeline(
-            Readable.fromWeb(body.pipeThrough(new TransformStream()) as never),
-            fs.createWriteStream(destFile),
-          );
+          await writeStreamToFile(destFile, body);
         };
         const entryPath = path.join(viteConfig.environments.rsc!.build.outDir, 'index.js');
         console.log(pc.blue('[ssg] processing static generation...'));
