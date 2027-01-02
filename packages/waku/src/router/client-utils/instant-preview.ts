@@ -18,12 +18,7 @@ import { originOf } from './frame.js';
 import type { Elements, Outcome } from './frame.js';
 import type { Displayed, Request } from './resolve.js';
 
-/**
- * Instant navigation: when the destination's shell is already held, it can
- * be shown at once with the parts that still need the server left pending.
- * Returns the preview and the response that fills it in, or nothing when
- * there is no shell to show. The router works the same without this file.
- */
+// Show a cached shell while the remaining slots load.
 export function startPreview(
   request: Request,
   shown: Displayed,

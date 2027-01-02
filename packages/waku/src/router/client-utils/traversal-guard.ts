@@ -46,8 +46,7 @@ export function guardTraversal(
     event.preventDefault();
     return true;
   }
-  // The browser moves regardless. Go along, then return to the entry still
-  // on screen, so the address bar keeps matching it.
+  // Undo the traversal to keep the URL aligned with the displayed content.
   const { navigation } = window;
   const shown = navigation.currentEntry?.key;
   event.intercept({

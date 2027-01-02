@@ -39,8 +39,6 @@ type NavigationSource =
   /** Resolved already, by the navigation this one replaces. */
   | { readonly kind: 'resolved'; readonly outcome: Rendered };
 
-// Carried through `navigation.navigate()` so the listener can tell a
-// navigation this router asked for, and with which options and source.
 class RequestInfo {
   constructor(
     readonly route: RouteProps,
@@ -50,11 +48,7 @@ class RequestInfo {
   ) {}
 }
 
-/**
- * Asks the browser to navigate. The listener takes it from there and
- * settles the returned promise: resolved once the result is queued or the
- * navigation is dropped, rejected when the route fails to load.
- */
+// Resolve when a result is queued or dropped; reject on load failure.
 export function navigate(
   route: RouteProps,
   url: URL,
@@ -90,11 +84,7 @@ export const nextStep = (outcome: Outcome, entryUrl: string): Step => {
     : { kind: 'show', outcome };
 };
 
-/**
- * Starts resolving a navigation. With `wantsPreview` and the destination's
- * shell at hand, it also returns a preview to show until the response has
- * arrived; the response then comes from the request the preview started.
- */
+// Reuse the preview's request when a cached shell is available.
 function begin(
   request: Omit<Request, 'source'>,
   source: NavigationSource,
@@ -134,15 +124,7 @@ export type Binding = {
   show: (attempt: Attempt, result: Shown) => Promise<void>;
 };
 
-/**
- * What happens on a `navigate` event: decide whether the router takes it,
- * resolve the destination once, and show the result.
- *
- * Push and replace wait for the result before the URL moves, so the address
- * bar and the content change together and a redirect leaves no entry of its
- * own. Back and Forward have already moved. An instant navigation
- * moves at once too, shows the shell it holds, and fills it in afterwards.
- */
+// Push and replace resolve before commit; traversals and previews move the URL first.
 export function createNavigateListener({ at, attempts, start, show }: Binding) {
   return (event: NavigateEvent) => {
     const info = event.info instanceof RequestInfo ? event.info : undefined;
@@ -179,8 +161,7 @@ export function createNavigateListener({ at, attempts, start, show }: Binding) {
     const push = event.navigationType === 'push';
     const pushOrReplace = push || event.navigationType === 'replace';
     const options: Options = info?.options ?? {
-      // Back and Forward between entries that differ only in the query stay
-      // where the page is, like a query-only push.
+      // Query-only traversals preserve scroll position.
       shouldScroll:
         event.navigationType !== 'traverse' ||
         shouldScrollForRouteChange(route, at().route),
@@ -246,9 +227,7 @@ export function createNavigateListener({ at, attempts, start, show }: Binding) {
           return handOff(step.outcome, false);
         case 'move': {
           const { outcome: result } = step;
-          // Replace the entry with a navigation that shows this result.
-          // Its slots are compared with what is shown now, which an instant
-          // preview has changed since the request started.
+          // Compare slots against the current frame, which may be a preview.
           return ignoreRejection(
             navigate(
               result.route,
@@ -281,8 +260,7 @@ export function createNavigateListener({ at, attempts, start, show }: Binding) {
     const beforeCommit = async (controller: NavigationPrecommitController) => {
       const step = nextStep(await outcome, event.destination.url);
       if (step.kind === 'handOff') {
-        // Cancel this navigation first. A document navigation started
-        // while it is still being cancelled can be cancelled with it.
+        // A document load started during cancellation can be cancelled with it.
         setTimeout(() => handOff(step.outcome, push));
         attempt.abort(HANDED_OFF);
         throw abortError();
@@ -293,8 +271,7 @@ export function createNavigateListener({ at, attempts, start, show }: Binding) {
     };
 
     const afterCommit = async () => {
-      // A navigation that carries on from the one it replaces does not
-      // supersede it.
+      // Continuations do not supersede the original navigation.
       attempts.own(
         attempt,
         source.kind === 'resolved' ? CONTINUED : SUPERSEDED,
@@ -314,8 +291,7 @@ export function createNavigateListener({ at, attempts, start, show }: Binding) {
         failed = (await outcome).kind === 'failed';
       }
       if (options.shouldScroll && pushOrReplace && !failed) {
-        // After the browser's own scroll, which misses a fragment target
-        // that renders late.
+        // The browser's scroll misses targets that render late.
         transition?.finished.then(
           () => scrollToHashWhenRendered(at().route.hash),
           () => {},

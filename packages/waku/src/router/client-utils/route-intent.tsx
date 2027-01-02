@@ -24,19 +24,8 @@ import { RouterContext } from './router-context.js';
 
 type PendingIntent = PromiseLike<string | undefined>;
 
-/**
- * Follows redirect and not-found intents that settle after their content is
- * on screen.
- *
- * An intent is acted on only while the place it came from is still current,
- * and never while another navigation is loading:
- * - The intent of the displayed route itself belongs to that route. It stays
- *   current across fragment changes, since those keep the user on the route,
- *   and ends when another navigation is shown.
- * - An intent from a partial response (a slice, or a server function that
- *   returned no route) belongs to the moment it was requested. Any later
- *   navigation, a fragment change included, makes it stale.
- */
+// Route intents survive fragment changes; partial-response intents do not.
+// Follow neither while another navigation is loading.
 export function RouteIntent({
   onError,
 }: {

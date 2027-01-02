@@ -206,8 +206,7 @@ const createServerStub = (name: string) => () => {
   throw new Error(`${name} is not in the server`);
 };
 
-// Rendered before the route, so its layout effect runs before those of the
-// route's own components.
+// Run the router's layout effect before route components mount.
 const Connect = ({ connect }: { connect: () => () => void }) => {
   useLayoutEffect(() => connect(), [connect]);
   return null;

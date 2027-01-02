@@ -80,9 +80,7 @@ export async function resolve(
       source: { kind: 'known' },
     };
   }
-  // The request is cancelled only while nothing of it has been used. Once
-  // its response is handed to React, the stream runs to the end even if the
-  // navigation is dropped, since content on screen may read from it.
+  // React may still read a handed-off stream after navigation is dropped.
   const fetching = new AbortController();
   const cancel = () => fetching.abort();
   signal.addEventListener('abort', cancel);

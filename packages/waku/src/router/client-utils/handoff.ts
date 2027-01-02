@@ -15,8 +15,7 @@ export function handOff(
   push: boolean,
 ) {
   if (outcome.kind === 'leave' && !isSameOrigin(outcome.location)) {
-    // Another origin is never intercepted; `location` is the one way to
-    // leave that every browser honours here.
+    // Cross-origin loads use `location` for browser compatibility.
     if (push) {
       window.location.assign(outcome.location.href);
     } else {
@@ -26,8 +25,7 @@ export function handOff(
   }
   // Same origin: tagged, so the router's listener lets the browser load it.
   if (outcome.kind === 'reload' && outcome.url.href === window.location.href) {
-    // Navigating to the URL already shown would not load a document when
-    // it has a fragment.
+    // A same-URL fragment navigation would not reload the document.
     ignoreResult(window.navigation.reload({ info: HANDOFF }));
     return;
   }

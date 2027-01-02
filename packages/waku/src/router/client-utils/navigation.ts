@@ -43,23 +43,14 @@ const runNow = (update: () => void) => update();
 const UNMOUNTED = Symbol('unmounted');
 const OUTDATED = Symbol('outdated');
 
-// A dropped update is expected. Anything else would otherwise disappear
-// without a trace.
+// Ignore dropped updates; report unexpected rejections.
 const reportUnlessAborted = (error: unknown) => {
   if (!isAbortError(error)) {
     console.error('Error while applying a route update:', error);
   }
 };
 
-/**
- * The Navigation API binding. The browser owns the URL, history, scroll and
- * focus; this listens for navigations, resolves each one with `resolve()`,
- * and queues the frame that shows the result.
- *
- * `keepReloadTarget` is called when a navigation starts. During development
- * it keeps Minimal from refetching the initial route on a reload; the router
- * refetches the route it is showing instead.
- */
+// During HMR, refetch the displayed route rather than Minimal's initial route.
 export function createNavigation(
   setFrame: Dispatch<SetStateAction<RenderFrame>>,
   first: Committed,
@@ -68,8 +59,7 @@ export function createNavigation(
   let current = first;
   const attempts = createAttempts();
 
-  // React can run an updater more than once for the same previous frame;
-  // each run must return the same frame, and with it the same promise.
+  // React may replay updaters; reuse the frame and promise for the same input.
   const update = (
     schedule: (update: () => void) => void,
     compute: (prev: RenderFrame) => RenderFrame,
@@ -92,8 +82,7 @@ export function createNavigation(
     return attempts.start(route);
   };
 
-  // Queues the frame for an outcome. The promise settles when React has
-  // committed that frame, or rejects when the attempt is dropped first.
+  // Settle on commit or reject if the attempt is dropped.
   const show = (attempt: Attempt, outcome: Shown): Promise<void> => {
     if (attempt.signal.aborted) {
       return Promise.reject(abortError());
@@ -106,8 +95,6 @@ export function createNavigation(
     if (outcome.kind !== 'failed') {
       attempts.queue(attempt, outcome.route);
     }
-    // A transition keeps the current content until the new frame is ready.
-    // An instant preview is meant to replace it at once.
     update(outcome.kind === 'preview' ? runNow : startTransition, (prev) =>
       attempt.signal.aborted
         ? prev
@@ -121,8 +108,7 @@ export function createNavigation(
     return committed.promise;
   };
 
-  // An update that moves nothing in the browser: the same location with new
-  // content, as after a server function rerenders the route.
+  // Same-location updates can come from server functions.
   const applyInPlace = async (
     route: RouteProps,
     options: ChangeRouteOptions,
@@ -250,15 +236,11 @@ export function createNavigation(
     },
     getPendingRoute: () =>
       attempts.pending(current.frame.scope.navigation)?.target,
-    // During development a reload refetches the route the user is heading
-    // for: one already queued but not painted yet, or else the one shown.
+    // HMR refetches the queued route, or the displayed route if none is queued.
     getRefetchRoute: () => attempts.queuedRoute() ?? current.route,
-    // A navigation still waiting for its response was requested from code
-    // that has since changed; its response must not be shown.
+    // HMR invalidates responses requested by the old code.
     dropLoading: () => attempts.dropLoading(OUTDATED),
-    // Follows a redirect or not-found that settled after its page was
-    // shown. It continues the navigation that page came from, so it counts
-    // against the same limit of follows.
+    // Late redirects and not-found intents share the original navigation's follow limit.
     followIntent: (route: RouteProps, url: URL, shouldScroll: boolean) =>
       request(
         route,
@@ -290,9 +272,7 @@ export function createNavigation(
         ...(is404 ? { url: new URL(window.location.href) } : {}),
       }).catch(reportUnlessAborted);
     },
-    // A server function rerendered the displayed route while a navigation
-    // is loading. The navigation goes on; the rerender joins the queued
-    // frames, so it is there if the user ends up on that route after all.
+    // Retain the rerender in queued frames in case its route stays current.
     applyOriginRerender(response: Elements) {
       const origin = current.route;
       update(startTransition, (prev) =>

@@ -14,10 +14,6 @@ import { createNavigation } from './navigation.js';
 import type { Committed } from './navigation.js';
 import type { Interceptor } from './traversal-guard.js';
 
-/**
- * Creates the navigation binding for one Router and tells it what each
- * commit showed. All the logic is in `navigation.ts`.
- */
 export function useNavigation(
   frame: RenderFrame,
   setFrame: Dispatch<SetStateAction<RenderFrame>>,
@@ -54,8 +50,7 @@ export function useNavigation(
     navigation.commit({ frame, elements, route, has404, cache, interceptor });
   }, [navigation, frame, elements, route, has404, cache, interceptor]);
 
-  // Drop the attempts when the router goes away. StrictMode runs effects
-  // twice on mount, so wait a tick and skip the drop if the effect is back.
+  // Defer disposal because StrictMode replays mount effects.
   const unmountRef = useRef<{ cancelled: boolean }>(undefined);
   useEffect(() => {
     if (unmountRef.current) {

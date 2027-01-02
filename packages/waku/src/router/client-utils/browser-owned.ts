@@ -1,9 +1,6 @@
 import { HANDOFF } from './handoff.js';
 
-// `<a rel="external">` opts a same-origin link out of client navigation, and
-// a `download` link is the browser's to handle. The event's own
-// `downloadRequest` is checked too, but one browser follows it with a second
-// event that does not carry it.
+// Some browsers dispatch a second download event without `downloadRequest`.
 const isExternalLink = (element: Element | null | undefined) => {
   const anchor = element?.closest('a, area');
   return (
@@ -22,8 +19,7 @@ export function isLeftToBrowser(event: NavigateEvent, own: boolean): boolean {
   return (
     // A document load the router asked for.
     event.info === HANDOFF ||
-    // React navigates to the current URL while a transition is pending,
-    // only to make the browser show that the page is busy.
+    // React uses a same-URL navigation to show its transition indicator.
     event.info === 'react-transition' ||
     !event.canIntercept ||
     event.downloadRequest !== null ||
@@ -31,12 +27,8 @@ export function isLeftToBrowser(event: NavigateEvent, own: boolean): boolean {
     // The author asked for a document load, for example to sign out.
     isExternalLink(event.sourceElement) ||
     (!own &&
-      // `location.reload()`: the caller wants the document loaded again,
-      // for example because the client is out of date.
       (navigationType === 'reload' ||
-        // `history.pushState()` or `replaceState()` from other code: that
-        // code changed the URL for its own purposes and shows its own
-        // content.
+        // External history updates own their content.
         (event.destination.sameDocument &&
           (navigationType === 'push' || navigationType === 'replace'))))
   );

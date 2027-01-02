@@ -67,12 +67,7 @@ export function scrollToHash(
 
 const LATE_HASH_TIMEOUT = 2000;
 
-/**
- * The browser scrolls to a fragment when the navigation finishes. A target
- * that renders later, such as one inside `<Suspense>`, is scrolled to once it
- * appears. The wait ends after a timeout, when another navigation starts, or
- * when the page is scrolled away from where the navigation left it.
- */
+// Wait for a late fragment target unless navigation, user scroll or timeout intervenes.
 export function scrollToHashWhenRendered(hash: string) {
   if (!hash || getHashElement(hash)) {
     return;

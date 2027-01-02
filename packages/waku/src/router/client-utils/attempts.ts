@@ -15,14 +15,7 @@ export type Attempt = {
   readonly target: RouteProps;
 };
 
-/**
- * Keeps the navigations that can still change what is shown. There are at
- * most two:
- * - `loading` has not moved the URL. A newer navigation cancels it.
- * - `owner` has moved the URL and its content is not fully shown yet. Only a
- *   navigation that moves the URL after it replaces it, so the content
- *   always catches up with the address bar.
- */
+// A newer navigation cancels `loading`; only one that moves the URL can replace `owner`.
 export function createAttempts() {
   let nextId = 0;
   let loading: Attempt | undefined;

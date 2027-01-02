@@ -40,15 +40,6 @@ type Routed = Base & {
   readonly committed: () => void;
 };
 
-/**
- * The one piece of React state the router renders from. Each shape holds
- * exactly what exists in that state:
- * - `initial`: the document as the server rendered it; nothing has navigated.
- * - `preview`: an instant navigation shows the shell it already holds while
- *   its response is still arriving.
- * - `ready`: a navigation's response is shown.
- * - `failed`: a navigation could not load; the error boundary shows `error`.
- */
 export type RenderFrame =
   | (Base & { readonly kind: 'initial' })
   | (Routed & { readonly kind: 'preview' })
@@ -158,12 +149,7 @@ const withEntryHash = (
     : route;
 };
 
-/**
- * The frame that shows `outcome` after `prev`.
- *
- * `settled` is the route on screen and `entryUrl` the URL of the current
- * history entry, both read when the update runs.
- */
+// Read `settled` and `entryUrl` when the update runs.
 export function nextFrame(
   prev: RenderFrame,
   outcome: Shown,
@@ -203,8 +189,7 @@ export function nextFrame(
         kind: 'ready',
         elements: prev.elements.then((current) => {
           if (fills) {
-            // The preview already reads the response where it left parts
-            // pending; add only what it did not represent.
+            // The preview already reads pending slots from the response.
             return combineElements(current, patch, {
               filter: (key) =>
                 typeof key === 'string' &&
@@ -214,8 +199,7 @@ export function nextFrame(
           if (source.kind === 'known') {
             return combineElements(current, patch);
           }
-          // A server function can have merged newer values while this
-          // response was loading; those win.
+          // Server function updates made during the request take precedence.
           return combineElements(
             current,
             buildMergePatch(
@@ -300,12 +284,7 @@ export function failedHere(
   };
 }
 
-/**
- * Adds a server function's rerender of `origin` to whatever is queued. A
- * frame that still shows that route takes all of it. A frame for another
- * route keeps its own route data and takes the rest, so the update is there
- * if a later navigation returns to `origin` without fetching it again.
- */
+// Preserve another route's route data while retaining shared slot updates.
 export function withRerender(
   prev: RenderFrame,
   initial: RouteProps,
