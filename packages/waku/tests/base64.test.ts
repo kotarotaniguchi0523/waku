@@ -32,31 +32,29 @@ describe('base64-node and base64-web equivalence', () => {
   });
 
   test('fallback path matches base64-node without native Uint8Array base64 methods', () => {
-    const proto = Uint8Array.prototype as Uint8Array & { toBase64?: () => string };
-    const ctor = Uint8Array as Uint8ArrayConstructor & {
-      fromBase64?: (base64: string) => Uint8Array<ArrayBuffer>;
-    };
-    const origTo = Object.getOwnPropertyDescriptor(proto, 'toBase64');
-    const origFrom = Object.getOwnPropertyDescriptor(ctor, 'fromBase64');
+    const methods = [
+      [Uint8Array.prototype, 'toBase64'],
+      [Uint8Array, 'fromBase64'],
+    ] as const;
+    const descriptors = methods.map(([obj, key]) => Object.getOwnPropertyDescriptor(obj, key));
     try {
-      Object.defineProperty(proto, 'toBase64', { value: undefined, configurable: true });
-      Object.defineProperty(ctor, 'fromBase64', { value: undefined, configurable: true });
+      for (const [obj, key] of methods) {
+        Object.defineProperty(obj, key, { value: undefined, configurable: true });
+      }
       for (const bytes of samples) {
         const base64 = bytesToBase64Web(bytes);
         expect(base64).toBe(bytesToBase64Node(bytes));
         expect(base64ToBytesWeb(base64)).toEqual(bytes);
       }
     } finally {
-      if (origTo) {
-        Object.defineProperty(proto, 'toBase64', origTo);
-      } else {
-        Reflect.deleteProperty(proto, 'toBase64');
-      }
-      if (origFrom) {
-        Object.defineProperty(ctor, 'fromBase64', origFrom);
-      } else {
-        Reflect.deleteProperty(ctor, 'fromBase64');
-      }
+      methods.forEach(([obj, key], i) => {
+        const descriptor = descriptors[i];
+        if (descriptor) {
+          Object.defineProperty(obj, key, descriptor);
+        } else {
+          Reflect.deleteProperty(obj, key);
+        }
+      });
     }
   });
 });
