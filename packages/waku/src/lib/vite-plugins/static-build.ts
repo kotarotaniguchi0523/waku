@@ -48,8 +48,15 @@ export function staticBuildPlugin({
         const viteConfig = builder.config;
         const rootDir = viteConfig.root;
         const progress = createProgressLogger();
-        const mkdirPromiseByDir = new Map<string, Promise<unknown>>();
-        const ensureDir = (dir: string) => {
+        const mkdirPromiseByDir = new Map<string, Promise<string | undefined>>();
+        const emitFile = async (filePath: string, body: ReadableStream) => {
+          const destFile = joinPath(rootDir, distDir, filePath);
+          const rel = path.relative(rootDir, destFile);
+          if (!rel || rel.startsWith('..') || path.isAbsolute(rel)) {
+            throw new Error('Invalid filePath: ' + filePath);
+          }
+          progress.update(`generating a file ${pc.dim(filePath)}`);
+          const dir = joinPath(destFile, '..');
           let promise = mkdirPromiseByDir.get(dir);
           if (!promise) {
             promise = mkdir(dir, { recursive: true }).catch((error) => {
@@ -58,16 +65,7 @@ export function staticBuildPlugin({
             });
             mkdirPromiseByDir.set(dir, promise);
           }
-          return promise;
-        };
-        const emitFile = async (filePath: string, body: ReadableStream) => {
-          const destFile = joinPath(rootDir, distDir, filePath);
-          const rel = path.relative(rootDir, destFile);
-          if (!rel || rel.startsWith('..') || path.isAbsolute(rel)) {
-            throw new Error('Invalid filePath: ' + filePath);
-          }
-          progress.update(`generating a file ${pc.dim(filePath)}`);
-          await ensureDir(joinPath(destFile, '..'));
+          await promise;
           await pipeline(
             Readable.fromWeb(body.pipeThrough(new TransformStream()) as never),
             fs.createWriteStream(destFile),
