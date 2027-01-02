@@ -16,8 +16,8 @@ type Entry = {
 
 const createFlightRecordScanner = (
   emit: (bytes: Uint8Array) => void,
-  consumeMarker: (id: string, row: string) => boolean,
-  onBoundary: () => void,
+  consumeMarker: (bytes: Uint8Array, start: number, colon: number, end: number) => boolean,
+  onBoundary: (beforeEmit: () => void) => void,
 ) => {
   let buffered = new Uint8Array(0);
   let rowParts: Uint8Array[] = [];
@@ -32,22 +32,39 @@ const createFlightRecordScanner = (
       }
     },
     push(chunk: Uint8Array) {
-      const input = buffered.length ? concatUint8Array([buffered, chunk]) : chunk;
-      buffered = new Uint8Array(0);
+      let input = chunk;
+      if (buffered.length) {
+        input = concatUint8Array([buffered, chunk]);
+        buffered = new Uint8Array(0);
+      }
       let offset = 0;
+      let passthroughStart = 0;
+      const emitPassthrough = (end: number) => {
+        if (end > passthroughStart) {
+          emit(
+            passthroughStart === 0 && end === input.length
+              ? input
+              : input.subarray(passthroughStart, end),
+          );
+        }
+      };
+      const emitBeforeWeak = () => {
+        emitPassthrough(offset);
+        passthroughStart = offset;
+      };
       while (offset < input.length) {
         if (remaining) {
           const size = Math.min(remaining, input.length - offset);
-          emit(input.subarray(offset, offset + size));
           offset += size;
           remaining -= size;
           if (!remaining) {
-            onBoundary();
+            onBoundary(emitBeforeWeak);
           }
           continue;
         }
+        let colon = -1;
         if (!rowParts.length) {
-          const colon = input.indexOf(58, offset);
+          colon = input.indexOf(58, offset);
           if (colon === -1 || colon + 1 === input.length) {
             break;
           }
@@ -57,34 +74,47 @@ const createFlightRecordScanner = (
               break;
             }
             remaining = parseInt(decoder.decode(input.subarray(colon + 2, comma)), 16);
-            emit(input.subarray(offset, comma + 1));
             offset = comma + 1;
             if (!remaining) {
-              onBoundary();
+              onBoundary(emitBeforeWeak);
             }
             continue;
           }
         }
         const newline = input.indexOf(10, offset);
         if (newline === -1) {
+          emitPassthrough(offset);
+          passthroughStart = input.length;
           rowParts.push(input.slice(offset));
           return;
         }
-        rowParts.push(input.subarray(offset, newline + 1));
-        const row = concatUint8Array(rowParts);
-        rowParts = [];
-        const colon = row.indexOf(58);
-        const body = row.subarray(colon + 1, -1);
-        if (
-          body.length !== MARKER_BODY_LENGTH ||
-          !consumeMarker(decoder.decode(row.subarray(0, colon)), decoder.decode(body))
-        ) {
-          emit(row);
+        if (rowParts.length) {
+          rowParts.push(input.subarray(offset, newline + 1));
+          const row = concatUint8Array(rowParts);
+          rowParts = [];
+          const rowColon = row.indexOf(58);
+          if (!consumeMarker(row, 0, rowColon, row.length - 1)) {
+            emit(row);
+          }
+          offset = newline + 1;
+          passthroughStart = offset;
+          onBoundary(emitBeforeWeak);
+          continue;
+        }
+        if (consumeMarker(input, offset, colon, newline)) {
+          emitPassthrough(offset);
+          offset = newline + 1;
+          passthroughStart = offset;
+          onBoundary(emitBeforeWeak);
+          continue;
         }
         offset = newline + 1;
-        onBoundary();
+        onBoundary(emitBeforeWeak);
       }
-      buffered = input.slice(offset);
+      if (offset < input.length) {
+        buffered = input.slice(offset);
+      }
+      emitPassthrough(offset);
     },
   };
 };
@@ -141,12 +171,14 @@ export function renderWithWeakPromises(
     output.error(error);
     void reader.cancel(error).catch(() => {});
   };
-  const flush = (complete = false) => {
+  const flush = (complete = false, beforeEmit?: () => void) => {
     if (ended) {
       return;
     }
     for (const [state, entry] of entriesByState) {
       if (entry.id !== undefined && (state.value !== undefined || complete)) {
+        beforeEmit?.();
+        beforeEmit = undefined;
         const value = state.value;
         const row =
           value === undefined
@@ -159,16 +191,20 @@ export function renderWithWeakPromises(
   };
   const records = createFlightRecordScanner(
     emit,
-    (id, row) => {
+    (bytes, start, colon, end) => {
+      if (!entriesByMarker.size || end - colon - 1 !== MARKER_BODY_LENGTH) {
+        return false;
+      }
+      const row = decoder.decode(bytes.subarray(colon + 1, end));
       const entry = entriesByMarker.get(row);
       if (!entry) {
         return false;
       }
       entriesByMarker.delete(row);
-      entry.id = id;
+      entry.id = decoder.decode(bytes.subarray(start, colon));
       return true;
     },
-    flush,
+    (beforeEmit) => flush(false, beforeEmit),
   );
   return new ReadableStream({
     type: 'bytes',
