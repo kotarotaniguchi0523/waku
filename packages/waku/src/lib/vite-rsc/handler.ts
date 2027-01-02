@@ -36,12 +36,20 @@ import { createRenderUtils } from '../utils-server/render.js';
 import { parseRequestUrl } from '../utils-server/request-url.js';
 import { getInput } from '../utils-server/request.js';
 
-const loadSsrEntryModule = () => {
+let ssrEntryModule: typeof import('../vite-entries/entry.ssr.js') | undefined;
+const loadSsrEntryModule = async () => {
+  if (isBuild && ssrEntryModule) {
+    return ssrEntryModule;
+  }
   // https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-rsc/README.md#importmetaviterscloadmodule
-  return import.meta.viteRsc.loadModule<typeof import('../vite-entries/entry.ssr.js')>(
+  const mod = await import.meta.viteRsc.loadModule<typeof import('../vite-entries/entry.ssr.js')>(
     'ssr',
     'index',
   );
+  if (isBuild) {
+    ssrEntryModule = mod;
+  }
+  return mod;
 };
 
 const loadServerFunction = async (id: string) => {
