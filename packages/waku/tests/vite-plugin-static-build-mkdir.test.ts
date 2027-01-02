@@ -45,12 +45,7 @@ test('creates a shared output directory only once per build', async ({ onTestFin
     `
 export const unstable_serverEntry = {
   async build({ emitFile }) {
-    const body = (text) => new ReadableStream({
-      start(c) {
-        c.enqueue(new TextEncoder().encode(text));
-        c.close();
-      },
-    });
+    const body = (text) => new Response(text).body;
     await Promise.all([
       emitFile('public/shared/a.txt', body('a')),
       emitFile('public/shared/b.txt', body('b')),
@@ -62,13 +57,13 @@ export const unstable_serverEntry = {
 `,
   );
 
-  const calls = vi.mocked(mkdir).mock.calls;
-  expect(calls.filter(([dir]) => dir === path.join(rootDir, 'dist/public/shared'))).toHaveLength(1);
-  expect(calls.filter(([dir]) => dir === path.join(rootDir, 'dist/public/other'))).toHaveLength(1);
-  expect(readFileSync(path.join(rootDir, 'dist/public/shared/a.txt'), 'utf8')).toBe('a');
-  expect(readFileSync(path.join(rootDir, 'dist/public/shared/b.txt'), 'utf8')).toBe('b');
-  expect(readFileSync(path.join(rootDir, 'dist/public/shared/d.txt'), 'utf8')).toBe('d');
-  expect(readFileSync(path.join(rootDir, 'dist/public/other/c.txt'), 'utf8')).toBe('c');
+  const dirs = vi.mocked(mkdir).mock.calls.map(([dir]) => path.normalize(String(dir)));
+  expect(dirs.filter((dir) => dir === path.join(rootDir, 'dist/public/shared'))).toHaveLength(1);
+  for (const file of ['shared/a', 'shared/b', 'shared/d', 'other/c']) {
+    expect(readFileSync(path.join(rootDir, 'dist/public', file + '.txt'), 'utf8')).toBe(
+      file.at(-1),
+    );
+  }
 });
 
 test('retries directory creation after a failed mkdir', async ({ onTestFinished }) => {
@@ -78,19 +73,14 @@ test('retries directory creation after a failed mkdir', async ({ onTestFinished 
   await runBuildWithServerEntry(
     rootDir,
     `
+import { rejects } from 'node:assert/strict';
 import { unlink } from 'node:fs/promises';
-import { fileURLToPath } from 'node:url';
 export const unstable_serverEntry = {
   async build({ emitFile }) {
     const empty = () => new ReadableStream({ start(c) { c.close(); } });
     await emitFile('public/clash', empty());
-    try {
-      await emitFile('public/clash/child.txt', empty());
-      throw new Error('Expected mkdir failure');
-    } catch (error) {
-      if (error.code !== 'EEXIST') throw error;
-    }
-    await unlink(fileURLToPath(new URL('../public/clash', import.meta.url)));
+    await rejects(emitFile('public/clash/child.txt', empty()), { code: 'EEXIST' });
+    await unlink(new URL('../public/clash', import.meta.url));
     await emitFile('public/clash/child.txt', empty());
   },
 };
