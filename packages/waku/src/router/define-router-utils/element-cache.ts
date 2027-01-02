@@ -18,15 +18,25 @@ type CacheId = string;
 
 export function createElementCache(onSerialize?: (cacheId: CacheId, data: string) => void) {
   const cache = new Map<CacheId, Promise<Uint8Array>>();
+  let preloaded: Record<CacheId, string> | undefined;
+  const has = (cacheId: CacheId) =>
+    cache.has(cacheId) || Boolean(preloaded && Object.hasOwn(preloaded, cacheId));
   return {
-    preload: (cacheId: CacheId, data: string) => {
-      cache.set(cacheId, Promise.resolve(base64ToBytes(data)));
+    preload: (entries: Record<CacheId, string>) => {
+      preloaded = entries;
     },
-    has: (cacheId: CacheId) => cache.has(cacheId),
-    get: (cacheId: CacheId) =>
-      cache.get(cacheId)?.then((result) => deserializeRsc(result) as Promise<ReactNode>),
+    has,
+    get: (cacheId: CacheId) => {
+      let entry = cache.get(cacheId);
+      if (!entry && preloaded && Object.hasOwn(preloaded, cacheId)) {
+        entry = Promise.resolve(base64ToBytes(preloaded[cacheId]!));
+        cache.set(cacheId, entry);
+        delete preloaded[cacheId];
+      }
+      return entry?.then((result) => deserializeRsc(result) as Promise<ReactNode>);
+    },
     set: async (cacheId: CacheId, render: ElementSource['render']) => {
-      if (cache.has(cacheId)) {
+      if (has(cacheId)) {
         return;
       }
       const entry = runImmutableRender(cacheId, async () => serializeRsc(await render())).catch(

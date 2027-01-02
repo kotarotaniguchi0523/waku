@@ -163,7 +163,7 @@ describe('intent metadata', () => {
 
   it('reuses a preloaded serialized failure without retrying its immutable source', async () => {
     const cache = createElementCache();
-    cache.preload('slot/cancelled', btoa(JSON.stringify({ cancelled: true })));
+    cache.preload({ 'slot/cancelled': btoa(JSON.stringify({ cancelled: true })) });
     const render = vi.fn(() => 'recovered');
     const source = cacheElementSource({ immutable: true, render }, 'slot/cancelled', cache);
     await withinRequest(async () => {
