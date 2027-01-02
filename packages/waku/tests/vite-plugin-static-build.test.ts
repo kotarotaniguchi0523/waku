@@ -95,11 +95,17 @@ export const unstable_serverEntry = {
   async build({ emitFile }) {
     const empty = new ReadableStream({ start(c) { c.close(); } });
     await emitFile('public/occupied/file.txt', empty);
-    const [body, sibling] = new ReadableStream().tee();
+    let cancelled = false;
+    const [body, sibling] = new ReadableStream({
+      cancel() { cancelled = true; },
+    }).tee();
     try {
       await emitFile('public/occupied', body);
     } finally {
       await sibling.cancel();
+      if (!cancelled || body.locked) {
+        throw new Error('The failed write did not cancel and unlock the stream');
+      }
     }
   },
 };
@@ -108,7 +114,9 @@ export const unstable_serverEntry = {
     ).rejects.toMatchObject({ code: 'EISDIR' });
   });
 
-  test('propagates EEXIST when a parent path is already a file', async ({ onTestFinished }) => {
+  test('cancels and unlocks the stream when directory creation fails', async ({
+    onTestFinished,
+  }) => {
     const rootDir = mkdtempSync(path.join(tmpdir(), 'waku-static-build-'));
     onTestFinished(() => rmSync(rootDir, { recursive: true, force: true }));
 
@@ -120,7 +128,18 @@ export const unstable_serverEntry = {
   async build({ emitFile }) {
     const empty = () => new ReadableStream({ start(c) { c.close(); } });
     await emitFile('public/clash', empty());
-    await emitFile('public/clash/child.txt', empty());
+    let cancellationReason;
+    const body = new ReadableStream({
+      cancel(reason) { cancellationReason = reason; },
+    });
+    try {
+      await emitFile('public/clash/child.txt', body);
+    } catch (error) {
+      if (body.locked || cancellationReason !== error) {
+        throw new Error('The failed mkdir did not cancel and unlock the stream');
+      }
+      throw error;
+    }
   },
 };
 `,
@@ -162,7 +181,7 @@ export const unstable_serverEntry = {
     expect(readFileSync(path.join(rootDir, 'dist/public/existing.txt'), 'utf8')).toBe('keep-me');
   });
 
-  test('propagates stream read errors cleanly', async ({ onTestFinished }) => {
+  test('propagates stream read errors and releases the reader', async ({ onTestFinished }) => {
     const rootDir = mkdtempSync(path.join(tmpdir(), 'waku-static-build-'));
     onTestFinished(() => rmSync(rootDir, { recursive: true, force: true }));
 
@@ -177,7 +196,11 @@ export const unstable_serverEntry = {
         c.error(new Error('stream boom'));
       },
     });
-    await emitFile('public/broken.txt', broken);
+    try {
+      await emitFile('public/broken.txt', broken);
+    } finally {
+      if (broken.locked) throw new Error('The failed read left the stream locked');
+    }
   },
 };
 `,
