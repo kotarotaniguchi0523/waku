@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 
-import { StrictMode, act, createContext, use, useContext, useState } from 'react';
+import { StrictMode, act, createContext, use, useContext, useEffect, useState } from 'react';
 import type { ReactElement, ReactNode } from 'react';
 import { preloadModule } from 'react-dom';
 import { createRoot } from 'react-dom/client';
@@ -5094,8 +5094,9 @@ describe('Router integration', () => {
     const capture = { router: null as RouterApi | null };
     const Probe = makeProbe(capture);
     const elements = {
-      ...instantNavElements(),
       [unstable_getRouteSlotId('/start')]: <Probe />,
+      [ROUTE_ID]: ['/start', ''],
+      [IS_STATIC_ID]: false,
     };
 
     const view = await renderRouter(
@@ -5123,6 +5124,49 @@ describe('Router integration', () => {
     });
 
     view.unmount();
+  });
+
+  test('prefetch sends initial immutable elements as base even from a mount effect', async () => {
+    prefetchRsc.mockReturnValue(
+      resolvedThenable({
+        [unstable_getRouteSlotId('/next')]: <div>next-shell</div>,
+        [ROUTE_ID]: ['/next', ''],
+        [IS_STATIC_ID]: false,
+      }),
+    );
+
+    const PrefetchOnMount = () => {
+      const router = useRouter();
+      useEffect(() => {
+        router.prefetch('/next');
+      }, [router]);
+      return <div>start</div>;
+    };
+
+    const view = await renderRouter(
+      { initialRoute: { path: '/start', query: '', hash: '' } },
+      {
+        root: <Children />,
+        'layout:/': <div>layout</div>,
+        [unstable_getRouteSlotId('/start')]: <PrefetchOnMount />,
+        [ROUTE_ID]: ['/start', ''],
+        [IS_STATIC_ID]: false,
+        [ETAGS_ID]: {
+          root: IMMUTABLE_ETAG,
+          'layout:/': IMMUTABLE_ETAG,
+          [unstable_getRouteSlotId('/start')]: 'W/"mutable"',
+        },
+      },
+    );
+    try {
+      expect(prefetchRsc).toHaveBeenCalledTimes(1);
+      expect(collectEtags(prefetchRsc.mock.calls[0]?.[2]?.unstable_base ?? {})).toEqual({
+        root: IMMUTABLE_ETAG,
+        'layout:/': IMMUTABLE_ETAG,
+      });
+    } finally {
+      view.unmount();
+    }
   });
 
   test('mode once dedupes concurrent prefetches by rscPath', async () => {

@@ -1,4 +1,5 @@
 import {
+  unstable_combineElements as combineElements,
   unstable_isImmutableElement as isImmutableElement,
   useFetchRsc_UNSTABLE as useFetchRsc,
 } from 'waku/minimal/client';
@@ -52,6 +53,7 @@ const createRouterCache = (fetchRsc: FetchRsc) => {
   };
   const manager = createPrefetchManager();
   const staticRoutePaths = new Set<string>();
+  let immutableElements: Elements | undefined;
 
   const getPrefetchedElements = (route: RouteProps): Elements | undefined =>
     manager.getElements(encodeRequestedRoutePath(route.path));
@@ -64,6 +66,10 @@ const createRouterCache = (fetchRsc: FetchRsc) => {
     if (route && isStaticFromElements(elements)) {
       staticRoutePaths.add(route.path);
     }
+    const retained = combineElements({}, elements, {
+      filter: (key) => typeof key === 'string' && isImmutableElement(elements, key),
+    });
+    immutableElements = Object.keys(retained).length ? retained : undefined;
   };
 
   return {
@@ -83,12 +89,19 @@ const createRouterCache = (fetchRsc: FetchRsc) => {
       manager.prefetch(
         rscPath,
         route.query,
-        (base) =>
-          fetchRouteElements(
+        (base) => {
+          const requestBase =
+            base && immutableElements
+              ? combineElements(base, immutableElements, {
+                  filter: (key) => !Object.hasOwn(base, key),
+                })
+              : (base ?? immutableElements);
+          return fetchRouteElements(
             rscPath,
             createRscParams(route.query),
-            base ? { unstable_base: base } : {},
-          ),
+            requestBase ? { unstable_base: requestBase } : {},
+          );
+        },
         options,
       );
     },
@@ -157,6 +170,7 @@ const createRouterCache = (fetchRsc: FetchRsc) => {
     clearCaches: (): void => {
       manager.clear();
       staticRoutePaths.clear();
+      immutableElements = undefined;
     },
   };
 };

@@ -500,7 +500,6 @@ test.describe('instant-nav hmr', { tag: '@dev' }, () => {
     await expect.poll(() => bodies.length).toBeGreaterThanOrEqual(2);
     await expect.poll(() => bodies[1]).not.toBe('pending');
     expect(bodies[1]).toContain('route:/slow');
-    expect(bodies[1]).toContain('hmr-marker');
     await expect(page.getByTestId('hmr-marker')).toBeVisible();
 
     await page.getByTestId('link-post-1').click();

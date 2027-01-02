@@ -2,7 +2,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ETAGS_ID, IMMUTABLE_ETAG } from '../src/lib/utils-isomorphic/etags.js';
 import { createBuildIdMismatchForTest } from '../src/minimal/client-runtime.js';
-import { adoptElements } from '../src/minimal/client-utils/element-etags.js';
+import { adoptElements, collectEtags } from '../src/minimal/client-utils/element-etags.js';
 import type { FetchRsc } from '../src/minimal/client-utils/root-store.js';
 import { createRscParams, getRouterCacheForTest } from '../src/router/client-core-utils/caches.js';
 import {
@@ -251,5 +251,57 @@ describe('layer-1 router caches', () => {
     expect(fetchRsc).toHaveBeenCalledTimes(1);
     cache.prefetchRoute(route('/p', 'q=b'), { mode: 'always' });
     expect(fetchRsc).toHaveBeenCalledTimes(1);
+  });
+
+  it('prefetch sends retained immutable elements without storing them', async () => {
+    cache.learnStaticFromElements(
+      adoptElements({
+        root: 'root-el',
+        layout: 'layout-el',
+        page: 'mutable-page',
+        [ETAGS_ID]: { root: IMMUTABLE_ETAG, layout: IMMUTABLE_ETAG, page: 'W/"mutable"' },
+      }),
+    );
+    await settlePrefetch(
+      '/next',
+      'q=1',
+      adoptElements({
+        [getRouteSlotId('/next')]: 'route',
+        root: 'override',
+        [ETAGS_ID]: { [getRouteSlotId('/next')]: IMMUTABLE_ETAG, root: 'root-v2' },
+      }),
+    );
+    expect(collectEtags(fetchRsc.mock.calls[0]?.[2]?.unstable_base ?? {})).toEqual({
+      root: IMMUTABLE_ETAG,
+      layout: IMMUTABLE_ETAG,
+    });
+    expect(cache.getPrefetchedElements(route('/next'))).not.toHaveProperty('layout');
+
+    fetchRsc.mockImplementationOnce(pending);
+    cache.prefetchRoute(route('/next', 'q=2'));
+    expect(collectEtags(fetchRsc.mock.calls[1]?.[2]?.unstable_base ?? {})).toEqual({
+      [getRouteSlotId('/next')]: IMMUTABLE_ETAG,
+      root: 'root-v2',
+      layout: IMMUTABLE_ETAG,
+    });
+
+    cache.clearCaches();
+    fetchRsc.mockImplementationOnce(pending);
+    cache.prefetchRoute(route('/after-clear'));
+    expect(fetchRsc.mock.calls[2]?.[2]).toEqual({});
+  });
+
+  it('prefetch only advertises immutable slots in the latest retained elements', () => {
+    cache.learnStaticFromElements(
+      adoptElements({ old: 'previous', [ETAGS_ID]: { old: IMMUTABLE_ETAG } }),
+    );
+    cache.learnStaticFromElements(
+      adoptElements({ current: 'current', [ETAGS_ID]: { current: IMMUTABLE_ETAG } }),
+    );
+    fetchRsc.mockImplementationOnce(pending);
+    cache.prefetchRoute(route('/next'));
+    expect(collectEtags(fetchRsc.mock.calls[0]?.[2]?.unstable_base ?? {})).toEqual({
+      current: IMMUTABLE_ETAG,
+    });
   });
 });

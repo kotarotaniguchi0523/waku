@@ -106,7 +106,7 @@ export function useNavigation(
   const initialRoute = useInitialRoute(fallbackRoute);
   const has404 = has404FromElements(elements);
   const initialElementsRef = useRef(elements);
-  useEffect(() => {
+  useLayoutEffect(() => {
     cache.learnStaticFromElements(initialElementsRef.current);
   }, [cache]);
 

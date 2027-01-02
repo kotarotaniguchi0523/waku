@@ -516,6 +516,37 @@ test.describe('router-client', () => {
     );
   });
 
+  test('skips unchanged static layout on route prefetch', async ({ page }) => {
+    const readResponseBody = await createFetchResponseReader(page);
+    const skipBRequests: string[] = [];
+    page.on('request', (request) => {
+      if (request.method() === 'GET' && request.url().includes('/RSC/R/skip/b.txt')) {
+        skipBRequests.push(request.url());
+      }
+    });
+
+    await page.goto(`http://localhost:${port}/skip/a`);
+    await waitForHydration(page);
+
+    const rscResponsePromise = page.waitForResponse(
+      (response) =>
+        response.url().includes('/RSC/R/skip/b.txt') && response.request().method() === 'GET',
+    );
+    await page.getByTestId('skip-prefetch-b').click();
+
+    const response = await rscResponsePromise;
+    const payload = await readResponseBody(response.url());
+    expect(payload).toContain('SKIP_B_PAGE_MARKER');
+    expect(payload).not.toContain('SKIP_STATIC_LAYOUT_MARKER');
+
+    await page.getByTestId('skip-go-b').click();
+    await expect(page.getByRole('heading', { name: 'SKIP_B_PAGE_MARKER' })).toBeVisible();
+    await expect(page.getByTestId('skip-static-layout-marker')).toHaveText(
+      'SKIP_STATIC_LAYOUT_MARKER',
+    );
+    expect(skipBRequests).toHaveLength(1);
+  });
+
   test('unstable_prefetchOnView triggers prefetch when link enters viewport', async ({ page }) => {
     const prefetchedViewRequests: string[] = [];
     page.on('request', (request) => {
