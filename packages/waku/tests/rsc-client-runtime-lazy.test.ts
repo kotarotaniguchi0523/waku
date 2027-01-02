@@ -52,7 +52,6 @@ test('the RSC client runtime is evaluated only when deserializing', async () => 
   await expect(deserializeRsc(bytes)).resolves.toBe('cached element');
   expect(evaluated.client).toBe(1);
 
-  // Concurrent calls have independent streams and can reuse the resolved export.
   const reads = decoderExport.mock.calls.length;
   expect(reads).toBeGreaterThan(0);
   await expect(Promise.all([deserializeRsc(bytes), deserializeRsc(bytes)])).resolves.toEqual([
