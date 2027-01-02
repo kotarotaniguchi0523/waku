@@ -61,7 +61,6 @@ const writeStreamToFile = async (destFile: string, body: ReadableStream) => {
       await file.close();
     }
   } catch (error) {
-    // Awaiting cancel on a tee branch can deadlock while its sibling is open.
     void reader.cancel(error).catch(() => {});
     throw error;
   } finally {
