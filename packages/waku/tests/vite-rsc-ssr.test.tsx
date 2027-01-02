@@ -78,7 +78,7 @@ const renderPayload = async (rscStream: ReadableStream<Uint8Array>) => {
     .mockReturnValueOnce(Promise.resolve({}))
     .mockReturnValueOnce(Promise.resolve(<p>html</p>));
   const html = await renderHtml(rscStream);
-  const document = new EventTarget();
+  const document = Object.assign(new EventTarget(), { readyState: 'loading' });
   for (const [, script] of html.matchAll(/<script[^>]*>(.*?)<\/script>/gs)) {
     new Function('document', script!.replace('import(', 'void ('))(document);
   }
