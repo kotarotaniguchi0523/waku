@@ -162,7 +162,7 @@ const createFrameDispatcher = ({
       }
       buffer = buffer.subarray(totalLen);
     }
-    // Avoid retaining the consumed bytes between input chunks.
+    // Release consumed bytes between chunks.
     if (buffer.byteOffset > 0) {
       buffer = buffer.slice();
     }
