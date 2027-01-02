@@ -3896,12 +3896,12 @@ describe('Router integration', () => {
     view.unmount();
   });
 
-  test('push, replace, and popstate preload target route modules while skipping same-path and reload', async () => {
+  test('preloads route modules before fetching on push, replace, and popstate', async () => {
     const events: string[] = [];
-    const refetch = installRefetch(
+    installRefetch(
       vi.fn<RefetchInner>(async (rscPath) => {
         events.push(`fetch:${rscPath}`);
-        const routePath = rscPath === 'R/_root' ? '/' : '/' + rscPath.slice(2);
+        const routePath = '/' + rscPath.slice(2);
         return {
           [unstable_getRouteSlotId(routePath)]: <Probe />,
           [ROUTE_ID]: [routePath, ''],
@@ -3911,10 +3911,10 @@ describe('Router integration', () => {
     );
     const capture = { router: null as RouterApi | null };
     const Probe = makeProbe(capture);
-    const prefetchHook = vi.fn((path: string, callback: (id: string) => void) => {
+    const prefetchHook = (path: string, callback: (id: string) => void) => {
       events.push(`preload:${path}`);
       callback(`/assets${path}.js`);
-    });
+    };
     (globalThis as Record<string, unknown>).__WAKU_ROUTER_PREFETCH__ = prefetchHook;
 
     const view = await renderRouter(
@@ -3930,40 +3930,33 @@ describe('Router integration', () => {
       await act(async () => {
         await capture.router!.push('/alpha');
       });
-      expect(events).toEqual(['preload:/alpha', 'fetch:R/alpha']);
-      expect(preloadModule).toHaveBeenCalledWith('/assets/alpha.js', { as: 'script' });
-
-      events.length = 0;
-      prefetchHook.mockClear();
-      vi.mocked(preloadModule).mockClear();
-
       await act(async () => {
         await capture.router!.replace('/beta');
       });
-      expect(events).toEqual(['preload:/beta', 'fetch:R/beta']);
-      expect(preloadModule).toHaveBeenCalledWith('/assets/beta.js', { as: 'script' });
-
-      prefetchHook.mockClear();
-      vi.mocked(preloadModule).mockClear();
-
       await act(async () => {
         await capture.router!.push('/beta?tab=2');
       });
       await act(async () => {
         await capture.router!.reload();
       });
-      expect(prefetchHook).not.toHaveBeenCalled();
-      expect(preloadModule).not.toHaveBeenCalled();
-
-      events.length = 0;
       window.history.replaceState({}, '', '/gamma');
       await act(async () => {
         window.dispatchEvent(new PopStateEvent('popstate'));
       });
       await flush();
-      expect(events).toEqual(['preload:/gamma', 'fetch:R/gamma']);
-      expect(preloadModule).toHaveBeenCalledWith('/assets/gamma.js', { as: 'script' });
-      expect(refetch).toHaveBeenCalledTimes(5);
+      expect(events).toEqual([
+        'preload:/alpha',
+        'fetch:R/alpha',
+        'preload:/beta',
+        'fetch:R/beta',
+        'fetch:R/beta',
+        'fetch:R/beta',
+        'preload:/gamma',
+        'fetch:R/gamma',
+      ]);
+      expect(vi.mocked(preloadModule).mock.calls).toEqual(
+        ['alpha', 'beta', 'gamma'].map((path) => ['/assets/' + path + '.js', { as: 'script' }]),
+      );
     } finally {
       view.unmount();
     }
