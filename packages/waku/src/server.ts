@@ -37,7 +37,6 @@ export async function deserializeRsc(bytes: Uint8Array): Promise<unknown> {
   const createFromReadableStream =
     cachedCreateFromReadableStream ??
     (await import('@vitejs/plugin-rsc/react/rsc/client')).createFromReadableStream;
-  // HMR can replace the decoder export.
   if (!import.meta.hot) {
     cachedCreateFromReadableStream = createFromReadableStream;
   }
