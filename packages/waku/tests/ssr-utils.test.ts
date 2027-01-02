@@ -63,7 +63,7 @@ it('the client consumes the payload emitted by server bootstrap once', async () 
   vi.stubEnv('DEV', false);
   vi.stubGlobal('__WAKU_INITIAL_RSC__', undefined);
   vi.stubGlobal('__WAKU_PUSH__', undefined);
-  const document = new EventTarget();
+  const document = Object.assign(new EventTarget(), { readyState: 'loading' });
   const code = getBootstrapPreamble({
     hydrate: false,
     initialRsc: true,
@@ -72,6 +72,7 @@ it('the client consumes the payload emitted by server bootstrap once', async () 
   new Function('document', code)(document);
   new Function('__WAKU_PUSH__("first");__WAKU_PUSH__("/w==",true)')();
   document.dispatchEvent(new Event('DOMContentLoaded'));
+  expect(() => new Function('__WAKU_PUSH__("late")')()).not.toThrow();
 
   const entry = consumeInitialRscEntry();
   expect(entry?.debugId).toBe('initial-debug-id');
@@ -79,6 +80,38 @@ it('the client consumes the payload emitted by server bootstrap once', async () 
   expect(await (await entry!.response).bytes()).toEqual(
     new Uint8Array([...new TextEncoder().encode('first'), 0xff]),
   );
+});
+
+it('closes the initial RSC stream immediately when DOMContentLoaded has already fired', async () => {
+  vi.stubEnv('DEV', false);
+  vi.stubGlobal('__WAKU_INITIAL_RSC__', undefined);
+  vi.stubGlobal('__WAKU_PUSH__', undefined);
+  const document = Object.assign(new EventTarget(), { readyState: 'complete' });
+  const code = getBootstrapPreamble({ hydrate: false, initialRsc: true });
+  new Function('document', code)(document);
+
+  const entry = consumeInitialRscEntry();
+  expect(await (await entry!.response).bytes()).toEqual(new Uint8Array());
+});
+
+it('cleans up listener and dev settle timer when the initial RSC stream is cancelled', async () => {
+  vi.useFakeTimers();
+  vi.stubEnv('DEV', true);
+  vi.stubGlobal('__WAKU_INITIAL_RSC__', undefined);
+  vi.stubGlobal('__WAKU_PUSH__', undefined);
+  const document = Object.assign(new EventTarget(), { readyState: 'loading' });
+  const removeSpy = vi.spyOn(document, 'removeEventListener');
+  const code = getBootstrapPreamble({ hydrate: false, initialRsc: true });
+  new Function('document', code)(document);
+
+  const entry = consumeInitialRscEntry();
+  const response = await entry!.response;
+  // Arm the dev settle timer.
+  document.dispatchEvent(new Event('DOMContentLoaded'));
+  await response.body!.cancel();
+  expect(removeSpy).toHaveBeenCalledWith('DOMContentLoaded', expect.any(Function));
+  expect(() => new Function('__WAKU_PUSH__("after-cancel")')()).not.toThrow();
+  expect(() => vi.runAllTimers()).not.toThrow();
 });
 
 describe('createBootstrapScriptContent', () => {

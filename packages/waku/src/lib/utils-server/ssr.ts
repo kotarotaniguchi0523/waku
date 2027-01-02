@@ -9,12 +9,30 @@ const createInitialRscEntryCode = (debugId: string | undefined) =>
   `
   (() => {
     const e = {};
+    let o = 1, h, tm;
     e.response = Promise.resolve(new Response(new ReadableStream({
       start(c) {
         const t = new TextEncoder();
         const f = (s) => Uint8Array.from(atob(s), (x) => x.charCodeAt(0));
-        globalThis.__WAKU_PUSH__ = (s, isBase64) => c.enqueue(isBase64 ? f(s) : t.encode(s));
-        document.addEventListener('DOMContentLoaded', () => ${import.meta.env.DEV ? `setTimeout(() => c.close(), ${DEBUG_CHANNEL_SETTLE_MS})` : 'c.close()'});
+        const end = () => {
+          if (!o) return;
+          o = 0;
+          c.close();
+        };
+        h = () => ${import.meta.env.DEV ? `{ if (o) tm = setTimeout(end, ${DEBUG_CHANNEL_SETTLE_MS}); }` : 'end()'};
+        globalThis.__WAKU_PUSH__ = (s, isBase64) => {
+          if (o) c.enqueue(isBase64 ? f(s) : t.encode(s));
+        };
+        if (document.readyState === 'loading') {
+          document.addEventListener('DOMContentLoaded', h, { once: true });
+        } else {
+          h();
+        }
+      },
+      cancel() {
+        o = 0;
+        clearTimeout(tm);
+        document.removeEventListener('DOMContentLoaded', h);
       }
     })));
     ${debugId ? `e.debugId = ${JSON.stringify(debugId)};` : ''}
